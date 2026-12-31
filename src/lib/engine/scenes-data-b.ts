@@ -11,6 +11,7 @@ import { room, land, src, tag, title, presenter, bullet, sidePresenter, X_LEFT }
 import { wrapText, arrow, bar, lineChart, ledgerRow, headline } from './charts';
 import { extrude, paperSheen, inkBleed, shockwave, glassShine } from './effects';
 import { registerRect } from './collision';
+import { presenterTapsAt } from './interact';
 
 const MONO = FONT_MONO;
 const D = PALETTE.down, U = PALETTE.up, S = PALETTE.steel, W = PALETTE.wax;
@@ -115,13 +116,13 @@ export function adverseSelectionScene(g: SceneCtx): void {
   const study = si(g, 2);
   if (study > 0) {
     ctx.save(); ctx.globalAlpha = study; ctx.translate(0, (1 - study) * 20);
-    panel(ctx, 150, 300, 760, 280, 'HARVARD BUSINESS SCHOOL — DIRECT PRIVATE-EQUITY INVESTING', 'neutral');
+    panel(ctx, 150, 300, 760, 280, 'HARVARD BUSINESS SCHOOL — DIRECT PE INVESTING', 'neutral');
     setFont(ctx, 40, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.ink; ctx.fillText(`${years} years · ${inst} large institutions`, 180, 384);
     setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.inkSoft; ctx.fillText('deals chosen by the institutions themselves, alongside their fund commitments', 180, 420);
     // two rows: co-invest (offered) underperformed · solo (own digging) outperformed
     const co = si(g, 3), so = si(g, 4);
-    ledgerRow(ctx, 170, 476, 720, 'Co-investments — offered to them', 38, 100, { grow: co, color: D, valueText: 'UNDERPERFORMED', onPaper: false, rowH: 30 });
-    ledgerRow(ctx, 170, 534, 720, 'Solo deals — own digging, acting alone', 70, 100, { grow: so, color: U, valueText: 'OUTPERFORMED', onPaper: false, rowH: 30 });
+    ledgerRow(ctx, 170, 476, 720, 'Co-invest — offered', 38, 100, { grow: co, color: D, valueText: 'UNDERPERFORMED', onPaper: false, rowH: 30 });
+    ledgerRow(ctx, 170, 534, 720, 'Solo — own digging', 70, 100, { grow: so, color: U, valueText: 'OUTPERFORMED', onPaper: false, rowH: 30 });
     ctx.restore();
   }
   tagAt(ctx, 'DEALS MADE AVAILABLE ARE THE ONES PROFESSIONALS WOULD RATHER SHARE', 150, 712, si(g, 5), 'down', 22);
@@ -142,10 +143,10 @@ export function settlementFloorScene(g: SceneCtx): void {
   bar(ctx, { x: x + 60, y: y + 160, w: w - 120, h: 200, grow: (J / 50) * T(t, 300, 900), color: S, track: true, alpha: 1 });
   // the floor line
   const fl = si(g, 2);
-  if (fl > 0) { ctx.strokeStyle = PALETTE.goldDisplay; ctx.lineWidth = 5; ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (F / 50)); ctx.lineTo(x + 60 + (w - 120) * fl, y + 360 - 200 * (F / 50)); ctx.stroke(); ctx.setLineDash([]); setFont(ctx, 24, 700, MONO); ctx.fillStyle = PALETTE.goldDisplay; ctx.textAlign = 'right'; ctx.fillText(`FLOOR $${F}M — either way`, x + w - 36, y + 360 - 200 * (F / 50) - 12); ctx.textAlign = 'left'; }
+  if (fl > 0) { ctx.strokeStyle = PALETTE.goldDisplay; ctx.lineWidth = 5; ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (F / 50)); ctx.lineTo(x + 60 + (w - 120) * fl, y + 360 - 200 * (F / 50)); ctx.stroke(); ctx.setLineDash([]); setFont(ctx, 24, 700, MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.fillText(`FLOOR $${F}M — either way`, x + w - 36, y + 360 - 200 * (F / 50) - 18); ctx.textAlign = 'left'; }
   // expected value falls
   const ev = si(g, 3);
-  if (ev > 0) { ctx.strokeStyle = D; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (J / 50)); ctx.lineTo(x + 60, y + 360 - 200 * ((J + (E - J) * ev) / 50)); ctx.stroke(); ctx.fillStyle = D; ctx.fillRect(x + 44, y + 360 - 200 * ((J + (E - J) * ev) / 50) - 4, 32, 8); setFont(ctx, 22, 600, MONO); ctx.fillStyle = D; ctx.textAlign = 'right'; ctx.fillText(`EV falls to $${E}M`, x + w - 36, y + 360 - 200 * ((J + (E - J) * ev) / 50) + 30); ctx.textAlign = 'left'; }
+  if (ev > 0) { ctx.strokeStyle = D; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (J / 50)); ctx.lineTo(x + 60, y + 360 - 200 * ((J + (E - J) * ev) / 50)); ctx.stroke(); ctx.fillStyle = D; ctx.fillRect(x + 44, y + 360 - 200 * ((J + (E - J) * ev) / 50) - 4, 32, 8); setFont(ctx, 22, 600, MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.fillText(`EV falls to $${E}M`, x + w - 36, y + 360 - 200 * ((J + (E - J) * ev) / 50) - 12); ctx.textAlign = 'left'; }
   // two paths
   const px = 860, pw = 880;
   panel(ctx, px, 300, pw, 190, 'A RATIONAL PLAINTIFF SETTLES', 'up');
@@ -247,6 +248,8 @@ export function consolidationScene(g: SceneCtx): void {
   const wave = si(g, 1);
   // many small dots → compliance cost wave → fewer, larger
   for (let i = 0; i < 60; i++) { const x = 200 + (i % 15) * 100, y = 340 + Math.floor(i / 15) * 90; const k = hash01(i * 3.7); const big = wave > 0 && k > 0.6; const alive = wave > 0 ? (k > 0.35 ? 1 : 1 - wave) : 1; if (alive <= 0) continue; ctx.fillStyle = big ? PALETTE.goldDisplay : rgba(S, 0.75 * alive); ctx.beginPath(); ctx.arc(x, y, big ? 14 + 10 * wave : 7, 0, Math.PI * 2); ctx.fill(); }
+  // v2 contact verb: the hand arrives on "fewer, larger managers" and taps the consolidated dots
+  presenterTapsAt(g, { target: { x: 1326, y: 512 }, side: 'right', rig: 1.45, gap: 170, onWord: 3, alpha: wave });
   if (wave > 0) { ctx.fillStyle = rgba(D, 0.7 * wave); ctx.fillRect(200, 320, 1400 * wave, 6); setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = D; ctx.fillText('COMPLIANCE COST — FALLS HARDEST ON SMALL FUNDERS', 200, 308); }
   const cut = si(g, 3);
   tagAt(ctx, 'A NARROWER FIELD OF MANAGERS — A COST TO YOU', 200, 660, cut, 'down', 22);
@@ -401,7 +404,7 @@ export function twoRiskGridScene(g: SceneCtx): void {
   ctx.fillRect(gx, gy + gh / 2, gw * ax, 2); ctx.fillRect(gx + gw / 2, gy, 2, gh * ax);
   ctx.globalAlpha = ax;
   setFontTracked(ctx, 18, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft;
-  ctx.fillText('POOLED ACROSS MANY CASES', gx, gy + gh / 2 - 16); ctx.textAlign = 'right'; ctx.fillText('RIDES ON A SINGLE VERDICT', gx + gw, gy + gh / 2 - 16); ctx.textAlign = 'left';
+  ctx.fillText('POOLED ACROSS MANY CASES', gx, gy + gh / 2 + 9); ctx.textAlign = 'right'; ctx.fillText('RIDES ON A SINGLE VERDICT', gx + gw, gy + gh / 2 + 9); ctx.textAlign = 'left';
   ctx.textAlign = 'right'; ctx.fillText('BOUNDED · a date certain', gx - 18, gy + 30); ctx.fillText('OPEN-ENDED · no date', gx - 18, gy + gh - 4); ctx.textAlign = 'left';
   ctx.globalAlpha = 1;
   // the quadrants

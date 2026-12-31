@@ -132,8 +132,8 @@ export function src(g: SceneCtx, alpha = 0.9): void {
 }
 
 /** Register a reaction take per scene key (camera push toward the presenter's chest). */
-REACTIONS['c2-question'] = { atFrac: 0.5, durMs: 1400, amp: 0.12, px: X_LEFT, py: 470 };
-REACTIONS['c3-temptation'] = { atFrac: 0.55, durMs: 1400, amp: 0.12, px: X_LEFT, py: 470 };
-REACTIONS['c4-referee'] = { atFrac: 0.5, durMs: 1400, amp: 0.12, px: X_LEFT, py: 470 };
-REACTIONS['c5-floor'] = { atFrac: 0.5, durMs: 1400, amp: 0.12, px: X_LEFT, py: 470 };
+REACTIONS['c2-question'] = { atFrac: 0.5, durMs: 1400, amp: 0.06, px: 560, py: 470 };
+REACTIONS['c3-temptation'] = { atFrac: 0.55, durMs: 1400, amp: 0.06, px: 560, py: 470 };
+REACTIONS['c4-referee'] = { atFrac: 0.5, durMs: 1400, amp: 0.06, px: 560, py: 470 };
+REACTIONS['c5-floor'] = { atFrac: 0.5, durMs: 1400, amp: 0.06, px: 560, py: 470 };
 

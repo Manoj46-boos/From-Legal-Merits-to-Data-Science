@@ -65,10 +65,10 @@ export function flowDiagramScene(g: SceneCtx): void {
   const st = si(g, 1);
   if (st > 0) {
     const k = Math.min(1, g.sentenceOnsetT / 120), sc = 1.5 - 0.5 * easeOutCubic(k);
-    ctx.save(); ctx.translate(620, y - 104); ctx.rotate(-0.12); ctx.scale(sc, sc);
+    ctx.save(); ctx.translate(620, y + 230); ctx.rotate(-0.12); ctx.scale(sc, sc);
     stamp(ctx, 'NON-RECOURSE · LOSE → NOTHING REPAID', 0, 0, { size: 34, rot: 0, color: W, alpha: 0.95 * st });
     ctx.restore();
-    if (g.sentenceOnsetT < 320) shockwave(ctx, 620, y - 104, g.sentenceOnsetT, 0, 320, 0.45, W);
+    if (g.sentenceOnsetT < 320) shockwave(ctx, 620, y + 230, g.sentenceOnsetT, 0, 320, 0.45, W);
   }
   tagAt(ctx, 'win → paid a multiple of capital', 1250, 560, si(g, 2), 'up');
   tagAt(ctx, 'lose → the funder gets nothing', 1250, 612, si(g, 3), 'down');
@@ -76,8 +76,8 @@ export function flowDiagramScene(g: SceneCtx): void {
   if (nch > 0) ['no borrower to chase', 'no collateral to seize', 'no restructuring'].forEach((c, i) => {
     ctx.save(); ctx.globalAlpha = easeOutCubic(clamp01((g.sentenceOnsetT - i * 260) / 500));
     setFont(ctx, 28, 600, FONT_UI); ctx.fillStyle = rgba(PALETTE.inkSoft, 0.8);
-    ctx.fillText(c, 200 + i * 360, 650);
-    ctx.strokeStyle = D; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(190 + i * 360, 640); ctx.lineTo(330 + i * 360 + 30 * i, 636); ctx.stroke();
+    ctx.fillText(c, 200 + i * 360, 738);
+    ctx.strokeStyle = D; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(190 + i * 360, 728); ctx.lineTo(330 + i * 360 + 30 * i, 724); ctx.stroke();
     ctx.restore();
   });
   const ev = si(g, 5);
@@ -106,7 +106,7 @@ export function courtVsMarketScene(g: SceneCtx): void {
   const pts = Array.from({ length: 25 }, (_, i) => ({ x: i / 24, y: 0.62 + 0.22 * Math.sin(i * 0.7) - (i > 14 ? (i - 14) * 0.045 : 0) + (i > 5 && i < 8 ? 0.14 : 0) }));
   lineChart(ctx, { x: 180, y: 380, w: 820, h: 300, points: pts, color: S, fill: S, draw: T(t, 300, 1600), grid: 2, startLabel: 'Q1', endLabel: 'TODAY', axisLabel: 'rates · earnings · the index' });
   tagAt(ctx, 'earnings season', 560, 348, si(g, 1), 'neutral', 24);
-  tagAt(ctx, 'a bad quarter for the index', 760, 700, si(g, 2), 'down', 24);
+  tagAt(ctx, 'a bad quarter for the index', 200, 626, si(g, 2), 'down', 24);
   // the trial clock — a flat brass line, a gavel mark at the verdict
   ctx.fillStyle = rgba(PALETTE.ink, 0.35); ctx.fillRect(1140, 540, 700, 2);
   ctx.fillStyle = PALETTE.goldDisplay; ctx.fillRect(1140, 538, 700 * T(t, 500, 1800), 5);
@@ -158,10 +158,10 @@ export function durationDemoScene(g: SceneCtx): void {
   const irrA = Math.round(iA * fill);
   const irrB = Math.round(iB * fill + (iA - iB) * (1 - drag) * fill);
   panel(ctx, 180, 470, 560, 230, 'RESOLVES IN YEAR 3', 'up');
-  gauge(ctx, 320, 600, 66, irrA / 100, { color: U, text: `${irrA}%`, label: 'IRR — underwritten' });
+  gauge(ctx, 320, 578, 66, irrA / 100, { color: U, text: `${irrA}%`, label: 'IRR — underwritten' });
   bar(ctx, { x: 480, y: 570, w: 180, h: 120, grow: 0.62, color: PALETTE.goldDisplay, track: true, value: '$ recovered', alpha: 1 });
   panel(ctx, 1180, 470, 620, 230, 'SAME CASE — RESOLVES IN YEAR 10', 'down');
-  gauge(ctx, 1320, 600, 66, irrB / 100, { color: D, text: `${irrB}%`, label: 'IRR — same win' });
+  gauge(ctx, 1320, 578, 66, irrB / 100, { color: D, text: `${irrB}%`, label: 'IRR — same win' });
   bar(ctx, { x: 1480, y: 570, w: 200, h: 120, grow: 0.5 + 0.5 * drag, color: PALETTE.goldDisplay, track: true, value: '$ — LARGER', alpha: 1 });
   tagAt(ctx, 'SAME WIN · MORE MONEY', 1500, 256, si(g, 3), 'gold', 22);
   tagAt(ctx, 'HALF THE RETURN', 1500, 306, si(g, 3), 'down', 22);
@@ -276,9 +276,9 @@ export function pwermTreeScene(g: SceneCtx): void {
   branches.forEach((b, i) => {
     const a = T(t, 500 + i * 260);
     if (a <= 0) return;
-    const y = 330 + i * 72;
-    arrow(ctx, rx + 120, ry, bx - 10, y + bh / 2 - 20, { color: rgba(S, 0.7), weight: 3, grow: a, head: 12, curve: 0.1 });
-    panel(ctx, bx, y - 10, 760, 60, undefined);
+    const y = 330 + i * 66;
+    arrow(ctx, rx + 120, ry, bx - 10, y + 22, { color: rgba(S, 0.7), weight: 3, grow: a, head: 12, curve: 0.1 });
+    panel(ctx, bx, y - 10, 760, 54, undefined);
     setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = PALETTE.ink; ctx.fillText(b[0], bx + 24, y + 30);
     const wa = T(t, 2600 + i * 180);
     setFont(ctx, 26, 600, MONO); ctx.fillStyle = S; ctx.fillText(`p = ${(b[1] / 100).toFixed(2)}`, bx + 330, y + 30);
@@ -286,14 +286,14 @@ export function pwermTreeScene(g: SceneCtx): void {
     ctx.save(); ctx.globalAlpha = wa; setFont(ctx, 22, 500, MONO); ctx.fillStyle = PALETTE.inkFaint; ctx.fillText(b[3], bx + 620, y + 30); ctx.restore();
   });
   const sum = si(g, 2);
-  if (sum > 0) { tag(ctx, 'Σ p = 100% — the probabilities must sum to one', 980, 712, 'neutral', { size: 26, alpha: sum }); }
+  if (sum > 0) { tag(ctx, 'Σ p = 100% — the probabilities must sum to one', 980, 718, 'neutral', { size: 26, alpha: sum }); }
   const ev = si(g, 3);
   if (ev > 0) {
     ctx.save(); ctx.globalAlpha = ev; ctx.translate(0, (1 - ev) * 20);
     paper(ctx, 150, 640, 760, 96, { r: 4 });
     setFont(ctx, 26, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk;
-    ctx.fillText('EXPECTED VALUE', 180, 660); setFont(ctx, 24, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText('Σ p × cash, discounted to today', 180, 692);
-    setFont(ctx, 40, 700, FONT_DISPLAY); ctx.fillStyle = W; ctx.textAlign = 'right'; ctx.fillText('= a number', 880, 696); ctx.textAlign = 'left';
+    ctx.fillText('EXPECTED VALUE', 180, 684); setFont(ctx, 24, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText('Σ p × cash, discounted to today', 180, 716);
+    setFont(ctx, 40, 700, FONT_DISPLAY); ctx.fillStyle = W; ctx.textAlign = 'right'; ctx.fillText('= a number', 880, 718); ctx.textAlign = 'left';
     ctx.restore();
   }
   tagAt(ctx, 'A WEIGHTED AVERAGE OF FUTURES', 1000, 170, si(g, 4), 'gold', 24);

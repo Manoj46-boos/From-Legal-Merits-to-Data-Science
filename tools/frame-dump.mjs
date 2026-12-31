@@ -25,7 +25,7 @@ const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 
 const flag = (n) => process.argv.includes(`--${n}`);
 
 export const ENGINE_FILES = [
-  'theme', 'easing', 'effects', 'stage', 'particles', 'counsel3d', 'counsel2d', 'charts', 'textfx',
+  'theme', 'easing', 'effects', 'stage', 'particles', 'counsel3d', 'counsel2d', 'interact', 'charts', 'textfx',
   'collision', 'composition', 'scene-context', 'scene-props', 'scale-law', 'perception', 'analytics',
   'scenes-common', 'scenes-presenter', 'scenes-statement', 'scenes-docs', 'scenes-data-a', 'scenes-data-b', 'scenes',
   'script-data', 'pipeline-helpers', 'pipeline', 'timeline', 'director', 'beds', 'score', 'audio',

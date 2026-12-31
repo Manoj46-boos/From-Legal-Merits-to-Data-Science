@@ -89,7 +89,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'Somewhere in corporate America, a food distributor is trying to settle a lawsuit, and its own investor is trying to stop it. In court. Sysco, the company that supplies restaurants and cafeterias across the country, wants to resolve part of its antitrust litigation. Burford Capital, the largest publicly listed litigation funder in the world, has put a hundred and forty million dollars into those cases. And its contract contains a consent right: no settlement without the funder\'s approval.',
         pauseAfter: 420,
         voStyle: 'neutral',
-        scene: P('termSheet', 'c1-term', { mode: 'standoff', clause: 'consent', amount: '$140M' },
+        scene: P('coldOpen', 'c1-hook', { mode: 'standoff', clause: 'consent', amount: '$140M' },
           'Harvard Negotiation Law Review (Aug 2020); Miami Business Law Review — Burford–Sysco, $140M, consent right'),
       },
       {

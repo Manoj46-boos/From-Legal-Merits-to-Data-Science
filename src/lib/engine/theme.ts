@@ -10,7 +10,7 @@
  * Every colour, material and metric lives here; scenes only compose.
  */
 import { settleSquash } from './easing';
-import { registerRect, registerFixed, declareHostContact, collisionGuard } from './collision';
+import { registerRect, registerFixed, declareHostContact, collisionGuard, registerText } from './collision';
 
 export interface Palette {
   bgTop: string; bgBottom: string; bgSoft: string;
@@ -291,6 +291,7 @@ export function chip(ctx: Ctx, text: string, x: number, y: number, opts: { size?
   const w = tw + padX * 2 + dotW;
   const h = size + padY * 2;
   registerRect(`chip:${text.slice(0, 14)}`, x, y, w, h);
+  registerText(`chipText:${text.slice(0, 14)}`, x + padX + dotW, y + padY, tw, size);
   if (settle) {
     const sq = settleSquash(settle.t - settle.landT);
     if (sq.sy !== 1) { ctx.translate(x + w / 2, y + h / 2); ctx.scale(sq.sx, sq.sy); ctx.translate(-(x + w / 2), -(y + h / 2)); }
@@ -358,6 +359,7 @@ export function stamp(ctx: Ctx, text: string, x: number, y: number, opts: { size
   const h = size * 1.75;
   const w = tw + size * 1.2;
   if (box) { ctx.lineWidth = Math.max(3, size * 0.1); ctx.strokeStyle = color; roundRect(ctx, -w / 2, -h / 2, w, h, 6); ctx.stroke(); }
+  { const m = ctx.getTransform(); const cx = m.e - (w / 2) * m.a - (h / 2) * m.c, cy = m.f - (w / 2) * m.b - (h / 2) * m.d; registerText(`stamp:${text.slice(0, 14)}`, Math.min(cx, cx + w * m.a, cx + h * m.c, cx + w * m.a + h * m.c), Math.min(cy, cy + w * m.b, cy + h * m.d, cy + w * m.b + h * m.d), Math.abs(w * m.a) + Math.abs(h * m.c), Math.abs(w * m.b) + Math.abs(h * m.d)); }
   ctx.fillStyle = color;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, 0, size * 0.04);

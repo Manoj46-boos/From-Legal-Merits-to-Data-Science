@@ -303,7 +303,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: Timeline, tMs: numb
       const spec = REACTIONS[beat.beat.scene.sceneKey];
       const sc = camState.scale, camXs = camState.dx / sc, camYs = camState.dy / sc;
       const cx = 960 + camXs + sc * ((spec?.px ?? 960) - 960), cy = 540 + camYs + sc * ((spec?.py ?? 540) - 140 - 540);
-      dofPass(ctx, W, H, rP * 0.7, { x: cx, y: cy, r: 420 * sc });
+      dofPass(ctx, W, H, rP * 0.45, { x: cx, y: cy, r: 620 * sc });
       const veil = ctx.createRadialGradient(cx, cy, 340 * sc, cx, cy, 1250 * sc);
       veil.addColorStop(0, 'rgba(4,16,15,0)'); veil.addColorStop(1, rgba(PALETTE.shadow, 0.28 * rP));
       ctx.fillStyle = veil; ctx.fillRect(0, 0, W, H);

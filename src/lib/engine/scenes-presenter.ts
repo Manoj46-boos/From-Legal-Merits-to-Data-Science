@@ -17,7 +17,7 @@ export function hostScene(g: SceneCtx): void {
   room(g, { stage: true });
   const gesture = (s.gesture as string) ?? 'present';
   presenter(g, { gesture, entrance: (s.entrance as 'walk' | 'none') ?? 'walk' });
-  const x = 880;
+  const x = 860;
   setFontTracked(ctx, 26, 600, 0.16);
   ctx.fillStyle = PALETTE.goldInk;
   ctx.globalAlpha = land(t, 700);
@@ -26,7 +26,7 @@ export function hostScene(g: SceneCtx): void {
   const lines = String(s.headline ?? '').split('\n');
   let yy = 318;
   const a = land(t, 820);
-  setFont(ctx, 72, 700, FONT_DISPLAY);
+  setFont(ctx, 64, 700, FONT_DISPLAY);
   ctx.fillStyle = PALETTE.ink;
   lines.forEach((ln, i) => {
     ctx.save(); ctx.globalAlpha = land(t, 820 + i * 120); ctx.translate(0, (1 - a) * 24);

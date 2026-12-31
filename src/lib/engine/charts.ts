@@ -195,8 +195,8 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): { en
   }
   setFont(ctx, 26, 600, FONT_MONO);
   ctx.fillStyle = ink;
-  if (o.startLabel) ctx.fillText(o.startLabel, o.x - 10, o.y + o.h + 36);
-  if (o.endLabel) { ctx.textAlign = 'right'; ctx.fillText(o.endLabel, o.x + o.w + 10, o.y + o.h + 36); ctx.textAlign = 'left'; }
+  if (o.startLabel) { ctx.fillText(o.startLabel, o.x - 10, o.y + o.h + 36); registerText(`axis:${o.startLabel}`, o.x - 10, o.y + o.h + 14, ctx.measureText(o.startLabel).width, 26); }
+  if (o.endLabel) { ctx.textAlign = 'right'; ctx.fillText(o.endLabel, o.x + o.w + 10, o.y + o.h + 36); registerText(`axis:${o.endLabel}`, o.x + o.w + 10 - ctx.measureText(o.endLabel).width, o.y + o.h + 14, ctx.measureText(o.endLabel).width, 26); ctx.textAlign = 'left'; }
   if (o.axisLabel) { ctx.textAlign = 'center'; ctx.fillStyle = rgba(ink, 0.8); ctx.fillText(o.axisLabel, o.x + o.w / 2, o.y + o.h + (o.startLabel || o.endLabel ? 68 : 36)); ctx.textAlign = 'left'; }
   ctx.restore();
   return { end };
@@ -273,7 +273,7 @@ export function gauge(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: 
   ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * clamp01(value)); ctx.stroke();
   setFont(ctx, r * 0.6, 700, FONT_DISPLAY); ctx.fillStyle = ink; ctx.textAlign = 'center';
   ctx.fillText(opts.text ?? `${Math.round(value * 100)}%`, cx, cy + r * 0.32);
-  if (opts.label) { setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = rgba(ink, 0.8); ctx.fillText(opts.label, cx, cy + r * 0.85); }
+  if (opts.label) { setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = rgba(ink, 0.8); ctx.fillText(opts.label, cx, cy + r + 34); registerText(`gauge-label:${opts.label.slice(0, 12)}`, cx - ctx.measureText(opts.label).width / 2, cy + r + 12, ctx.measureText(opts.label).width, 28); }
   ctx.textAlign = 'left';
   ctx.restore();
 }

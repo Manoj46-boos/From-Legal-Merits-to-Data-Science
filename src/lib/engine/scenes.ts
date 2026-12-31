@@ -4,7 +4,7 @@
 import { SceneDrawer } from './scene-context';
 import { hostScene, filingCardsScene, commentPromptScene, endScreenScene } from './scenes-presenter';
 import { bigTextScene, quoteCardScene } from './scenes-statement';
-import { termSheetScene, standoffScene, stringsBoardScene, billPageScene, sealCrackScene, threeThingsScene } from './scenes-docs';
+import { coldOpenScene, termSheetScene, standoffScene, stringsBoardScene, billPageScene, sealCrackScene, threeThingsScene } from './scenes-docs';
 import { flowDiagramScene, courtVsMarketScene, durationDemoScene, riskEnginesScene, marketReboundScene, memoVsTableScene, pwermTreeScene, threeApproachesScene, accretionTrapScene, diligenceBillScene, forecastWeatherScene, stagedCapitalScene, settledOnlyScene } from './scenes-data-a';
 import { twoDoorsScene, adverseSelectionScene, settlementFloorScene, scarOrObituaryScene, twoWayDiligenceScene, stateMapScene, consolidationScene, countsScene, survivesScene, narrowVerdictScene, protocolScene, twoRiskGridScene } from './scenes-data-b';
 
@@ -14,7 +14,7 @@ export const SCENES: Record<string, SceneDrawer> = {
   // statement
   bigText: bigTextScene, quoteCard: quoteCardScene,
   // documents
-  termSheet: termSheetScene, standoff: standoffScene, stringsBoard: stringsBoardScene, billPage: billPageScene, sealCrack: sealCrackScene, threeThings: threeThingsScene,
+  coldOpen: coldOpenScene, termSheet: termSheetScene, standoff: standoffScene, stringsBoard: stringsBoardScene, billPage: billPageScene, sealCrack: sealCrackScene, threeThings: threeThingsScene,
   // acts I–II
   flowDiagram: flowDiagramScene, courtVsMarket: courtVsMarketScene, durationDemo: durationDemoScene, riskEngines: riskEnginesScene,
   marketRebound: marketReboundScene, memoVsTable: memoVsTableScene, pwermTree: pwermTreeScene, threeApproaches: threeApproachesScene,

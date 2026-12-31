@@ -39,6 +39,59 @@ const CLAUSES = [
   ['6', 'ASSIGNMENT', 'Assignable only with both parties\' consent.'],
 ];
 
+// ── coldOpen — the hook: the standoff as two filings that slam in, then the contract ───────────────
+function wordOnset(g: SceneCtx, re: RegExp, fallbackMs: number): number {
+  for (let i = 0; i < g.wordTimes.length; i++) if (re.test(g.wordTexts[i] ?? '')) return g.wordTimes[i];
+  return fallbackMs;
+}
+export function coldOpenScene(g: SceneCtx): void {
+  const { ctx, W, H, t, s } = g;
+  if (g.sentenceIndex >= 4) { termSheetScene({ ...g, t: Math.max(0, g.sentenceOnsetT) }); return; }   // the contract lands on the clause
+  room(g, { stage: true, plate: false, rays: true });
+  const settleAt = wordOnset(g, /^distributor,?$/i, 1500), stopAt = wordOnset(g, /^investor$/i, 5200);
+  const settleVerbAt = wordOnset(g, /^settle$/i, 3800), stopVerbAt = wordOnset(g, /^stop$/i, 6600);
+  const syscoAt = wordOnset(g, /^Sysco,?$/i, 7600), burfordAt = wordOnset(g, /^Burford$/i, 12600), amountAt = wordOnset(g, /^hundred$/i, 14200);
+  const card = (x: number, y: number, w: number, h: number, dir: number, at: number, head: string, action: string, verbAt: number, party: string, whoAt: number, tone: string): void => {
+    const p = easeOutCubic(clamp01((t - at) / 420)); if (p <= 0) return;
+    const land = settleSquashLocal(t - at - 420);
+    ctx.save(); ctx.globalAlpha = p;
+    ctx.translate(x + w / 2 + (1 - p) * dir * 720, y + h / 2); ctx.rotate(dir * -0.018 * (1 - p)); ctx.scale(land, 1 / land);
+    ctx.translate(-(x + w / 2), -(y + h / 2));
+    paper(ctx, x, y, w, h, { r: 3, sheen: 0.8 });
+    setFontTracked(ctx, 22, 600, 0.24); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(head, x + 48, y + 62);
+    ctx.fillStyle = rgba(PALETTE.paperInk, 0.35); ctx.fillRect(x + 48, y + 80, w - 96, 2);
+    const va = easeOutCubic(clamp01((t - verbAt) / 420));
+    if (va > 0) { ctx.save(); ctx.globalAlpha = va; ctx.translate(0, (1 - va) * 18); setFont(ctx, 64, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk;
+      wrapText(ctx, action, w - 96, 64, 700, FONT_DISPLAY).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, x + 48, y + 172 + i * 70)); ctx.restore(); }
+    const wa = easeOutCubic(clamp01((t - whoAt) / 500));
+    if (wa > 0) { ctx.save(); ctx.globalAlpha = wa; setFontTracked(ctx, 26, 600, 0.16); ctx.fillStyle = tone; ctx.fillText(party.toUpperCase(), x + 48, y + h - 56); ctx.restore(); }
+    ctx.restore();
+    if (t - at > 380 && t - at < 700) shockwave(ctx, x + w / 2, y + h / 2, t - at - 380, 0, 320, 0.45, PALETTE.brassDeep);
+    registerRect(`hook-card-${head.slice(0, 6)}`, x, y, w, h);
+  };
+  card(150, 300, 560, 300, -1, settleAt, 'FILING 01 · THE PLAINTIFF', 'Wants to settle.', settleVerbAt, 'Sysco — food distributor', syscoAt, PALETTE.paperInkSoft);
+  card(1210, 300, 560, 300, 1, stopAt, 'FILING 02 · ITS OWN INVESTOR', 'Suing to stop it.', stopVerbAt, 'Burford Capital — its funder', burfordAt, PALETTE.wax);
+  // the torn contract between them
+  const torn = easeOutCubic(clamp01((t - stopAt - 300) / 500));
+  if (torn > 0) { ctx.save(); ctx.globalAlpha = 0.9 * torn; ctx.strokeStyle = rgba(PALETTE.brass, 0.55); ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
+    ctx.beginPath(); ctx.moveTo(960, 230); ctx.lineTo(960, 230 + 480 * torn); ctx.stroke(); ctx.setLineDash([]); ctx.restore(); }
+  // the money — counts up on "a hundred and forty million dollars"
+  const amount = easeOutCubic(clamp01((t - amountAt) / 1400));
+  if (amount > 0) {
+    const n = Math.round(140e6 * amount);
+    ctx.save(); ctx.textAlign = 'center';
+    extrude(ctx, '$' + n.toLocaleString('en-US'), 960, 690, 96, { depth: 8, align: 'center', face: PALETTE.goldDisplay, side: PALETTE.brassDeep, alpha: Math.min(1, amount * 3) });
+    setFontTracked(ctx, 24, 600, 0.22); ctx.fillStyle = PALETTE.goldInk; ctx.fillText('INTO THOSE CASES', 960, 740);
+    ctx.restore();
+  }
+  registerRect('hook-amount', 560, 590, 800, 160);
+  src(g, 0.7);
+}
+function settleSquashLocal(age: number): number {
+  if (age < 0 || age > 360) return 1;
+  return 1 + 0.06 * Math.sin((age / 360) * Math.PI) * (1 - age / 360);
+}
+
 export function termSheetScene(g: SceneCtx): void {
   const { ctx, W, H, t, s } = g;
   const ret = s.mode === 'return';
@@ -212,7 +265,7 @@ export function stringsBoardScene(g: SceneCtx): void {
   const { ctx, W, H, t, s } = g;
   room(g, { stage: false });
   const items = (s.items as string[]) ?? [];
-  const bx = 360, by = 190, bw = 1500, bh = 560;
+  const bx = 640, by = 196, bw = 1160, bh = 520;
   const a = easeOutCubic(clamp01(t / 500));
   ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 30);
   // the board — dark green felt in a brass frame
@@ -281,17 +334,21 @@ export function billPageScene(g: SceneCtx): void {
   const provisions = (s.lines as string[]) ?? [];
   const startIdx = Number(s.startIdx ?? 2), span = Number(s.span ?? 4);
   const lit = Math.max(0, Math.min(provisions.length, Math.round((g.sentenceIndex - startIdx) * provisions.length / span)));
+  let provY = py + 272;
   provisions.forEach((ln, i) => {
-    const y = py + 272 + i * 47;
+    setFont(ctx, 22, 500, MONO);
+    const rows = wrapText(ctx, String(ln), pw - 170, 22, 500, MONO).slice(0, 2);   // measured, never sliced
+    const blockH = rows.length * 24 + 10;
     const on = i < lit;
-    if (on) { ctx.save(); ctx.globalAlpha = 0.85; inkBleed(ctx, px + 50, y + 8, pw - 100, 34, 1, 40 + i, PALETTE.goldDisplay, 0.32); ctx.restore(); }
+    if (on) { ctx.save(); ctx.globalAlpha = 0.85; inkBleed(ctx, px + 50, provY - 18, pw - 100, blockH, 1, 40 + i, PALETTE.goldDisplay, 0.32); ctx.restore(); }
     setFont(ctx, 22, 600, FONT_UI);
     ctx.fillStyle = on ? PALETTE.wax : rgba(PALETTE.paperInkSoft, 0.7);
-    ctx.fillText(String(i + 1).padStart(2, '0'), px + 60, y);
-    setFont(ctx, 23, 500, MONO);
+    ctx.fillText(String(i + 1).padStart(2, '0'), px + 60, provY);
+    setFont(ctx, 22, 500, MONO);
     ctx.fillStyle = on ? PALETTE.paperInk : rgba(PALETTE.paperInk, 0.55);
-    ctx.fillText(ln.length > 58 ? ln.slice(0, 56) + '…' : ln, px + 110, y);
-    registerRect(`prov-${i}`, px + 50, y - 22, pw - 100, 36);
+    rows.forEach((r, k) => ctx.fillText(r, px + 110, provY + k * 24));
+    registerRect(`prov-${i}`, px + 50, provY - 20, pw - 100, blockH);
+    provY += blockH + 14;
   });
   // the plain-English strip
   const plain = String(s.plain ?? '');
@@ -350,13 +407,14 @@ export function sealCrackScene(g: SceneCtx): void {
   // the court seal
   const truth = g.sentenceIndex >= 4;
   const released = g.sentenceIndex >= 7;
-  seal(ctx, sh.x + sh.w - 160, sh.y + h0() , 76, { glyph: '§', color: truth ? mixHex(PALETTE.wax, '#000000', 0.15) : PALETTE.wax });
+  const scx = sh.x + sh.w - 118, scy = sh.y + 300, scr = 58;   // beside the number, clear of the footer
+  seal(ctx, scx, scy, scr, { glyph: '§', color: truth ? mixHex(PALETTE.wax, '#000000', 0.15) : PALETTE.wax });
   if (truth) {
     // the seal cracks — three fracture lines, the shards part
     const cp = easeOutCubic(clamp01(g.sentenceOnsetT / 600));
     ctx.save(); ctx.strokeStyle = rgba('#1A0A08', 0.9); ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(sh.x + sh.w - 160 - 76, sh.y + 480 - 10); ctx.lineTo(sh.x + sh.w - 160 - 20, sh.y + 480 + 6); ctx.lineTo(sh.x + sh.w - 160 + 30, sh.y + 480 - 30 * cp); ctx.lineTo(sh.x + sh.w - 160 + 76, sh.y + 480 - 18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(sh.x + sh.w - 160 - 10, sh.y + 480 - 76); ctx.lineTo(sh.x + sh.w - 160 + 4, sh.y + 480 + 20); ctx.lineTo(sh.x + sh.w - 160 - 30, sh.y + 480 + 76); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(scx - scr, scy - 10); ctx.lineTo(scx - 20, scy + 6); ctx.lineTo(scx + 30, scy - 30 * cp); ctx.lineTo(scx + scr, scy - 18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(scx - 10, scy - scr); ctx.lineTo(scx + 4, scy + 20); ctx.lineTo(scx - 30, scy + scr); ctx.stroke();
     ctx.restore();
     setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = PALETTE.wax;
     const facts = ['GHOSTWRITTEN BY PLAINTIFF\'S COUNSEL', 'JUDGE BRIBED', 'A FABRICATION WITH A COURT SEAL'];
@@ -370,14 +428,15 @@ export function sealCrackScene(g: SceneCtx): void {
     const st = g.sentenceOnsetT - 300;
     if (st > 0) {
       const k = Math.min(1, st / 140); const sc = 1.5 - 0.5 * easeOutCubic(k);
-      ctx.save(); ctx.translate(sh.x + 620, sh.y + 500); ctx.scale(sc, sc); ctx.rotate(-0.08);
-      stamp(ctx, '$0 RECOVERED', 0, 0, { size: 64, rot: 0, color: PALETTE.wax, alpha: 0.92 * k, family: FONT_DISPLAY, weight: 700 });
+      ctx.save(); ctx.translate(sh.x + 680, sh.y + 462); ctx.scale(sc, sc); ctx.rotate(-0.08);
+      stamp(ctx, '$0 RECOVERED', 0, 0, { size: 54, rot: 0, color: PALETTE.wax, alpha: 0.92 * k, family: FONT_DISPLAY, weight: 700 });
       ctx.restore();
-      if (st < 320) shockwave(ctx, sh.x + 620, sh.y + 500, st, 0, 320, 0.5, PALETTE.wax);
+      if (st < 320) shockwave(ctx, sh.x + 680, sh.y + 462, st, 0, 320, 0.5, PALETTE.wax);
     }
   }
   setFont(ctx, 22, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft;
-  ctx.fillText('Burford Capital — the largest publicly listed litigation funder — released all of its recovery rights.', sh.x + 90, sh.y + 560);
+  wrapText(ctx, 'Burford Capital — the largest publicly listed litigation funder — released all of its recovery rights.', sh.w - 180, 22, 500, MONO)
+    .forEach((ln, i) => ctx.fillText(ln, sh.x + 90, sh.y + 552 + i * 28));   // inside the sheet, never past its edge
   paperSheen(ctx, sh.x, sh.y, sh.w, sh.h, t, 300, 800, 0.2);
   ctx.restore();
   registerRect('judgment-sheet', sh.x, sh.y, sh.w, sh.h);

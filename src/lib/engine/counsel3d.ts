@@ -15,11 +15,11 @@
 import { PALETTE, rgba, setFont } from './theme';
 import { registerRect } from './collision';
 
-export const LOOPS3D_NAMES = ['walk', 'present', 'point', 'think', 'wave', 'read', 'palms', 'crossarms', 'shock'] as const;
+export const LOOPS3D_NAMES = ['walk', 'present', 'point', 'think', 'wave', 'read', 'palms', 'crossarms', 'shock', 'reach'] as const;
 export type Loop3dName = typeof LOOPS3D_NAMES[number];
-const LOOP_FPS = 24;
+const LOOP_FPS_FALLBACK = 24;
 /** fallbacks until meta.json loads (final render: 24 / 18 frames) */
-const FALLBACK_FRAMES: Record<Loop3dName, number> = { walk: 24, present: 24, point: 24, think: 24, wave: 24, read: 24, palms: 24, crossarms: 24, shock: 18 };
+const FALLBACK_FRAMES: Record<Loop3dName, number> = { walk: 30, present: 60, point: 60, think: 60, wave: 45, read: 60, palms: 60, crossarms: 60, shock: 30, reach: 60 };
 const FRAME_W = 512, FRAME_H = 640;
 const FALLBACK_FIG_H = 574, FALLBACK_FEET_Y = 626;
 
@@ -128,7 +128,7 @@ export function counselScale(rig: number): number {
 export function loopFrameAt(loop: Loop3dName, t: number, seed = 0): number {
   const n = frameCount(loop);
   const loopable = meta?.loops[loop]?.loopable ?? loop !== 'shock';
-  const f = Math.floor((t / 1000) * LOOP_FPS + (seed % 7));
+  const f = Math.floor((t / 1000) * (meta?.fps ?? LOOP_FPS_FALLBACK) + (seed % 7));
   return loopable ? ((f % n) + n) % n : Math.min(n - 1, Math.max(0, f));
 }
 

@@ -60,6 +60,12 @@ export function leaderTo(ctx: CanvasRenderingContext2D, from: { x: number; y: nu
   ctx.setLineDash([10, 9]);
   ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.quadraticCurveTo(mx, my, to.x, to.y); ctx.stroke();
   ctx.setLineDash([]);
+  // CONTACT GLOW (review round 1, F-43): the element answers the touch — a soft gold pool under the landing point,
+  // 64 px radius, breathing ±2 % on a slow (~4.8 s) cycle. Drawn before the dot so the dot stays crisp on top.
+  const glowR = 64 * (1 + 0.02 * Math.sin(t / 760));
+  const glow = ctx.createRadialGradient(to.x, to.y, 0, to.x, to.y, glowR);
+  glow.addColorStop(0, rgba(PALETTE.goldDisplay, 0.28)); glow.addColorStop(1, rgba(PALETTE.goldDisplay, 0));
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(to.x, to.y, glowR, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = PALETTE.goldDisplay; ctx.beginPath(); ctx.arc(to.x, to.y, 9, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = PALETTE.bgTop; ctx.beginPath(); ctx.arc(to.x, to.y, 4, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.55); ctx.lineWidth = 2;

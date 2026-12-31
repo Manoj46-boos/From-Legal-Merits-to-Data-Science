@@ -6,6 +6,7 @@
  *   node tools/render.mjs --voice --clip 0 8 --out preview/opening.mp4   # a few seconds, with audio
  *   node tools/render.mjs --audio-only --out mix.wav      # the full mix alone
  *   node tools/render.mjs --from 120 --to 300 --out part.mp4  # a chunk (video + audio for that span)
+ *   node tools/render.mjs --voice --chunks 8 --out film.mp4    # resumable: 8 parts, each re-run only if missing, then joined
  *
  * Everything is deterministic: the timeline from the voice-cache sidecars
  * (Edge TTS word boundaries) or, without --voice, from the estimate model.
@@ -18,6 +19,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from 'canvas';
+import { createHash } from 'node:crypto';
 
 const require = createRequire(import.meta.url);
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,15 +28,52 @@ const VOICE_DIR = path.join(REPO, 'voice-cache');
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : d; };
 const flag = (n) => process.argv.includes(`--${n}`);
 
-const { compileEngine, setupGlobals, buildManifest, loadEngine, OPTS } = await import('./frame-dump.mjs');
+const { compileEngine, setupGlobals, buildManifest, loadEngine, OPTS, ENGINE_FILES } = await import('./frame-dump.mjs');
 const FPS = 30, W = 1920, H = 1080;
 const OUT = arg('out', 'film.mp4');
+
+// ── 0. chunked mode (F-57/F-44): a parent that farms the span out to child renders ──
+// Each part is a complete mp4 (video + audio for its span) marked done by a sidecar
+// `.done` file, so an interrupted run re-renders only what is missing. Kaggle's 12 h
+// cap is met by re-invoking this command: finished parts are never redone.
+if (flag('chunks')) {
+  const n = Math.max(1, Math.round(Number(arg('chunks', '4'))));
+  compileEngine(); setupGlobals();
+  const { tl: tl0 } = loadEngine({ voice: flag('voice') || flag('use-voice') });
+  const total = tl0.durationMs / 1000;
+  const start = Number(arg('from', 0)), end = Math.min(total, Number(arg('to', total)));   // --from/--to bound the whole span
+  const base = OUT.replace(/\.(mp4|mov)$/i, '');
+  const parts = Array.from({ length: n }, (_, i) => Math.round((start + (end - start) * i / n) * FPS) / FPS).concat([Math.round(end * FPS) / FPS]);
+  const files = [];
+  for (let i = 0; i < n; i++) {
+    const pf = `${base}.part${String(i + 1).padStart(2, '0')}.mp4`, done = pf + '.done';
+    files.push(pf);
+    if (fs.existsSync(done) && fs.existsSync(pf)) { console.log(`[chunks] part ${i + 1}/${n} already rendered — skipping`); continue; }
+    const pass = process.argv.slice(2).filter((a, k, arr) => a !== '--chunks' && arr[k - 1] !== '--chunks' && a !== '--from' && a !== '--to' && arr[k - 1] !== '--from' && arr[k - 1] !== '--to' && a !== '--out' && arr[k - 1] !== '--out');
+    console.log(`[chunks] rendering part ${i + 1}/${n}: ${parts[i]}–${parts[i + 1]} s → ${pf}`);
+    const code = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...pass, '--from', String(parts[i]), '--to', String(parts[i + 1]), '--out', pf], { stdio: 'inherit' }).status ?? 1;
+    if (code !== 0) { console.error(`[chunks] part ${i + 1} failed (exit ${code}) — fix and re-run; finished parts are kept`); process.exit(code); }
+    fs.writeFileSync(done, new Date().toISOString());
+  }
+  const list = path.join(path.dirname(path.resolve(OUT)), `${path.basename(base)}.parts.txt`);
+  fs.writeFileSync(list, files.map((f) => `file '${path.resolve(f).replace(/'/g, "'\\''")}'`).join('\n') + '\n');
+  const joined = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', OUT], { stdio: 'inherit' });
+  if (joined.status !== 0) { console.error('[chunks] concat failed'); process.exit(joined.status ?? 1); }
+  console.log(`[chunks] joined ${n} parts → ${OUT}`);
+  process.exit(0);
+}
 const VOICE_NAME = arg('voice', process.env.VOICE_NAME || 'en-GB-RyanNeural');
 const VOICE_RATE = Number(arg('rate', -6));
 
 // ── 1. the engine ───────────────────────────────────────────────────────────
 compileEngine();
 setupGlobals();
+// BUILD STAMP (F-56): which engine produced this file — a hash over every engine source + this tool
+const engineHash = createHash('sha1');
+for (const f of [...ENGINE_FILES, 'render.mjs']) { const p = f === 'render.mjs' ? fileURLToPath(import.meta.url) : path.join(REPO, 'src', 'lib', 'engine', f + '.ts'); if (fs.existsSync(p)) engineHash.update(fs.readFileSync(p)); }
+const STAMP = { engine: engineHash.digest('hex').slice(0, 12), builtAt: new Date().toISOString(), node: process.version, fps: FPS, size: [W, H] };
+fs.writeFileSync(path.join(BUILD, 'stamp.json'), JSON.stringify(STAMP, null, 1));
+console.log(`[build] engine ${STAMP.engine} · ${STAMP.node} · ${W}×${H}@${FPS}`);
 const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { VO_STYLE_DELTAS } = require(path.join(BUILD, 'pipeline.js'));
@@ -196,5 +235,6 @@ for (let f = f0; f < f1; f++) {
 fs.closeSync(fd);
 await ffDone;
 try { fs.unlinkSync(fifo); fs.rmdirSync(fifoDir); } catch {}
-console.log(`[done] ${OUT}  in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+if (process.env.RENDER_PART_DONE) fs.writeFileSync(process.env.RENDER_PART_DONE, new Date().toISOString());   // the resumable-chunk marker
+console.log(`[done] ${OUT}  in ${((Date.now() - t0) / 1000).toFixed(0)} s  · engine ${STAMP.engine}`);
 process.exit(0);

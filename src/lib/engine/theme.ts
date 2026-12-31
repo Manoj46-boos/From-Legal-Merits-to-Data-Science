@@ -10,7 +10,7 @@
  * Every colour, material and metric lives here; scenes only compose.
  */
 import { settleSquash } from './easing';
-import { registerRect, registerFixed, declareHostContact, collisionGuard, registerText } from './collision';
+import { registerRect, registerFixed, declareHostContact, collisionGuard, withoutTextCapture } from './collision';
 
 export interface Palette {
   bgTop: string; bgBottom: string; bgSoft: string;
@@ -130,6 +130,9 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 
 export type Ctx = CanvasRenderingContext2D;
 
+/** The director stamps the frame time here so shared helpers (charts, bars) can animate without a `t` parameter. */
+export const frameClock = { t: 0 };
+
 /** Offscreen canvas that works in the browser and in node-canvas. */
 export function offscreen(w: number, h: number): Ctx {
   const w2 = globalThis as unknown as { OffscreenCanvas?: new (w: number, h: number) => { getContext(k: string): Ctx }; document?: { createElement: (k: string) => any } };
@@ -192,7 +195,7 @@ function grainPattern(ctx: Ctx): CanvasPattern | null {
 }
 
 /** Cheap layered soft shadow (no shadowBlur — identical in browser and node-canvas). */
-export function softShadow(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, alpha = 0.5, dx = -4, dy = 10): void {
+export function softShadow(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, alpha = 0.5, dx = 12, dy = 14): void {   // lamp upper-left → shadow lower-right
   const layers = 4;
   for (let i = layers; i >= 1; i--) {
     const k = i / layers;
@@ -202,7 +205,7 @@ export function softShadow(ctx: Ctx, x: number, y: number, w: number, h: number,
   }
 }
 
-export interface PaperOpts { r?: number; alpha?: number; shadow?: boolean; aged?: number; lines?: number; ruled?: boolean; settle?: { t: number; landT: number }; tone?: string; sheen?: number }
+export interface PaperOpts { r?: number; alpha?: number; shadow?: boolean; aged?: number; lines?: number; ruled?: boolean; settle?: { t: number; landT: number }; tone?: string; sheen?: number; register?: boolean }
 
 /**
  * PARCHMENT — a sheet of cream paper laid on the dark desk. The film's hero
@@ -210,7 +213,7 @@ export interface PaperOpts { r?: number; alpha?: number; shadow?: boolean; aged?
  */
 export function paper(ctx: Ctx, x: number, y: number, w: number, h: number, opts: PaperOpts = {}): void {
   const { r = 6, alpha = 1, shadow = true, aged = 0, settle, sheen = 0 } = opts;
-  registerRect(`paper@${Math.round(x)},${Math.round(y)}`, x, y, w, h);
+  if (opts.register !== false) registerRect(`paper@${Math.round(x)},${Math.round(y)}`, x, y, w, h);   // a transition sheet is not a content plate
   ctx.save();
   ctx.globalAlpha = alpha;
   if (settle) {
@@ -291,7 +294,6 @@ export function chip(ctx: Ctx, text: string, x: number, y: number, opts: { size?
   const w = tw + padX * 2 + dotW;
   const h = size + padY * 2;
   registerRect(`chip:${text.slice(0, 14)}`, x, y, w, h);
-  registerText(`chipText:${text.slice(0, 14)}`, x + padX + dotW, y + padY, tw, size);
   if (settle) {
     const sq = settleSquash(settle.t - settle.landT);
     if (sq.sy !== 1) { ctx.translate(x + w / 2, y + h / 2); ctx.scale(sq.sx, sq.sy); ctx.translate(-(x + w / 2), -(y + h / 2)); }
@@ -337,9 +339,9 @@ export function seal(ctx: Ctx, x: number, y: number, r: number, opts: { color?: 
   setFont(ctx, r * 1.25, 700, FONT_DISPLAY);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = rgba('#000000', 0.45);
-  ctx.fillText(glyph, r * 0.04, r * 0.1);
+  withoutTextCapture(ctx, () => ctx.fillText(glyph, r * 0.04, r * 0.1));
   ctx.fillStyle = hexLerp(color, '#FFFFFF', 0.42);
-  ctx.fillText(glyph, 0, r * 0.06);
+  withoutTextCapture(ctx, () => ctx.fillText(glyph, 0, r * 0.06));
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   // specular
   const sp = ctx.createRadialGradient(-r * 0.4, -r * 0.5, 0, -r * 0.4, -r * 0.5, r * 0.5);
@@ -359,7 +361,6 @@ export function stamp(ctx: Ctx, text: string, x: number, y: number, opts: { size
   const h = size * 1.75;
   const w = tw + size * 1.2;
   if (box) { ctx.lineWidth = Math.max(3, size * 0.1); ctx.strokeStyle = color; roundRect(ctx, -w / 2, -h / 2, w, h, 6); ctx.stroke(); }
-  { const m = ctx.getTransform(); const cx = m.e - (w / 2) * m.a - (h / 2) * m.c, cy = m.f - (w / 2) * m.b - (h / 2) * m.d; registerText(`stamp:${text.slice(0, 14)}`, Math.min(cx, cx + w * m.a, cx + h * m.c, cx + w * m.a + h * m.c), Math.min(cy, cy + w * m.b, cy + h * m.d, cy + w * m.b + h * m.d), Math.abs(w * m.a) + Math.abs(h * m.c), Math.abs(w * m.b) + Math.abs(h * m.d)); }
   ctx.fillStyle = color;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, 0, size * 0.04);
@@ -466,13 +467,14 @@ export function paintBg(ctx: Ctx, W: number, H: number, t = 0, tone?: string): v
   g.addColorStop(0.62, PALETTE.bgSoft);
   g.addColorStop(1, PALETTE.bgBottom);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(-160, -160, W + 320, H + 320);   // overscan: the camera trucks and pulls, and must never expose bare canvas
   // the lamp — warm, breathing slowly, slightly left of centre
-  const lx = W * 0.26 + Math.sin(t / 9000) * 18;
-  const ly = H * 0.18 + Math.cos(t / 11000) * 10;
+  const lx = W * 0.26 + Math.sin(t / 955) * 18;     // 6 s sway
+  const ly = H * 0.18 + Math.cos(t / 1273) * 10;    // 8 s sway
   const lamp = ctx.createRadialGradient(lx, ly, 0, lx, ly, W * 0.62);
-  lamp.addColorStop(0, rgba(PALETTE.lamp, 0.16));
-  lamp.addColorStop(0.45, rgba(PALETTE.lamp, 0.05));
+  const breath = 1 + 0.3 * Math.sin(t / 955);      // 6 s breath
+  lamp.addColorStop(0, rgba(PALETTE.lamp, 0.16 * breath));
+  lamp.addColorStop(0.45, rgba(PALETTE.lamp, 0.05 * breath));
   lamp.addColorStop(1, rgba(PALETTE.lamp, 0));
   ctx.fillStyle = lamp;
   ctx.fillRect(0, 0, W, H);

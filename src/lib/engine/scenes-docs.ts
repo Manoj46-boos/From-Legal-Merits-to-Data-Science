@@ -84,7 +84,7 @@ export function coldOpenScene(g: SceneCtx): void {
     setFontTracked(ctx, 24, 600, 0.22); ctx.fillStyle = PALETTE.goldInk; ctx.fillText('INTO THOSE CASES', 960, 740);
     ctx.restore();
   }
-  registerRect('hook-amount', 560, 590, 800, 160);
+  if (amount > 0) registerRect('hook-amount', 560, 590, 800, 160);   // only once the number is on screen
   src(g, 0.7);
 }
 function settleSquashLocal(age: number): number {
@@ -98,7 +98,7 @@ export function termSheetScene(g: SceneCtx): void {
   room(g, { stage: true, plate: false, rays: true });
   // the counsel reads the sheet — the 3D presenter stands at the left, the page at the right
   presenter(g, { x: 265, rig: 1.6, pose: 'read', gesture: 'read', entrance: 'fade', faceDir: 'right', seed: 3, halo: 0.5 });
-  const sh = { x: 520, y: 150, w: 1320, h: 620 };
+  const sh = { x: 490, y: 150, w: 1320, h: 620 };   // sweep: 100 px clear of the right frame edge under the late-beat camera truck (shifted, not narrowed — its two header lines only just fit)
   // the page LANDS — drops from above with a settle, the shadow arriving first
   const drop = easeOutCubic(clamp01(t / 620));
   const settle = Math.sin(clamp01((t - 620) / 360) * Math.PI) * 0.006;
@@ -128,16 +128,16 @@ export function termSheetScene(g: SceneCtx): void {
     const hi = i === 3;
     const la = easeOutCubic(clamp01((t - 300 - i * 110) / 500));
     ctx.save();
-    ctx.globalAlpha = la * (ret && !hi && t > 900 ? 0.42 : 1);
+    ctx.globalAlpha = la * (ret && !hi && t > 900 ? (i >= 4 ? 0 : 0.42) : 1);   // return mode: the last two clauses make room for the two wants
     setFont(ctx, 22, 600, MONO);
     ctx.fillStyle = PALETTE.brassDeep;
     ctx.fillText(c[0].padStart(2, '0'), sh.x + 90, y);
-    setFontTracked(ctx, 20, 600, 0.18);
+    setFontTracked(ctx, 19, 600, 0.14);
     ctx.fillStyle = hi ? PALETTE.wax : PALETTE.paperInkSoft;
     ctx.fillText(c[1], sh.x + 130, y);
-    setFont(ctx, 25, 500, MONO);
+    setFont(ctx, 24, 500, MONO);
     ctx.fillStyle = PALETTE.paperInk;
-    ctx.fillText(c[2], sh.x + 340, y);
+    ctx.fillText(c[2], sh.x + 320, y);
     ctx.restore();
     if (hi) {
       // the clause highlighted — oxblood ink bleeding under the line, a brass bracket at the margin
@@ -165,32 +165,32 @@ export function termSheetScene(g: SceneCtx): void {
         const sa = easeOutCubic(clamp01((t - 1400) / 600));
         if (sa > 0) {
           ctx.save(); ctx.globalAlpha = sa;
-          inkStroke(ctx, [[sh.x + 330, y + 26], [sh.x + 330, y + 120], [sh.x + 160, y + 150]], PALETTE.brassDeep, 3, sa, [8, 8]);
-          inkStroke(ctx, [[sh.x + 1300, y + 26], [sh.x + 1300, y + 120], [sh.x + 1480, y + 150]], PALETTE.brassDeep, 3, sa, [8, 8]);
+          inkStroke(ctx, [[sh.x + 330, y + 26], [sh.x + 330, y + 60]], PALETTE.brassDeep, 3, sa, [8, 8]);
+          inkStroke(ctx, [[sh.x + sh.w - 30, y + 26], [sh.x + sh.w - 30, y + 60]], PALETTE.brassDeep, 3, sa, [8, 8]);
           setFontTracked(ctx, 20, 600, 0.16);
           ctx.fillStyle = PALETTE.paperInk;
-          ctx.fillText('CLAIMANT — WANTS OUT', sh.x + 90, y + 178);
+          ctx.fillText('CLAIMANT — WANTS OUT', sh.x + 110, y + 84);
           ctx.textAlign = 'right';
-          ctx.fillText('FUNDER — WANTS IN DEEPER', sh.x + sh.w - 90, y + 178);
+          ctx.fillText('FUNDER — WANTS IN DEEPER', sh.x + sh.w - 30, y + 84);
           ctx.textAlign = 'left';
           ctx.restore();
         }
       }
     }
-    registerRect(`clause-${i}`, sh.x + 80, y - 24, sh.w - 160, 48);
+    if (!(ret && i >= 4)) registerRect(`clause-${i}`, sh.x + 80, y - 24, sh.w - 160, 48);
   });
   // amount chip + seal
   const ca = easeOutCubic(clamp01((t - 500) / 500));
-  if (ca > 0) { ctx.save(); ctx.globalAlpha = ca; tag(ctx, String(s.amount ?? '$140M COMMITTED'), sh.x + 90, sh.y + sh.h - 86, 'gold', { onPaper: true, size: 26 }); ctx.restore(); }
-  if (t > 1100) seal(ctx, sh.x + sh.w - 150, sh.y + sh.h - 92, Math.min(54, 54 * clamp01((t - 1100) / 240) * 1.6), { glyph: '§' });
+  if (ca > 0) { ctx.save(); ctx.globalAlpha = ca; tag(ctx, String(s.amount ?? '$140M COMMITTED'), sh.x + 90, sh.y + sh.h - (ret ? 60 : 86), 'gold', { onPaper: true, size: 26 }); ctx.restore(); }
+  if (t > 1100) seal(ctx, sh.x + sh.w - (ret ? 80 : 150), sh.y + sh.h - (ret ? 36 : 92), Math.min(54, 54 * clamp01((t - 1100) / 240) * 1.6), { glyph: '§' });
   // "the decision to stop belonged to two people at once"
   if (ret) {
     const ta = easeOutCubic(clamp01((t - 2200) / 600));
     if (ta > 0) {
       ctx.save(); ctx.globalAlpha = ta; ctx.translate(0, (1 - ta) * 16);
       setFontItalic(ctx, 40, 700);
-      ctx.fillStyle = PALETTE.wax;
-      ctx.fillText('The decision to stop belonged to two people at once.', sh.x + 330, sh.y + 560);
+      ctx.fillStyle = PALETTE.wax; ctx.textAlign = 'center';
+      ctx.fillText('The decision to stop belonged to two people at once.', sh.x + sh.w / 2, sh.y + 530); ctx.textAlign = 'left';
       ctx.restore();
     }
   }
@@ -234,9 +234,9 @@ export function standoffScene(g: SceneCtx): void {
     arrow(ctx, cx + 220, cy, cx + 430, cy, { color: PALETTE.down, weight: 6, grow: a2, head: 22 });
     ctx.globalAlpha = a2;
     ctx.textAlign = 'right';
-    setFont(ctx, 32, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.ink; ctx.fillText('THE MONEY WANTS IN DEEPER', cx + 800, cy - 50);
+    setFont(ctx, 32, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.ink; ctx.fillText('THE MONEY WANTS IN DEEPER', cx + 700, cy - 50);
     setFont(ctx, 20, 600, FONT_UI); ctx.fillStyle = PALETTE.down;
-    ctx.fillText('SUE TO KEEP THE LAWSUITS ALIVE', cx + 800, cy - 16);
+    ctx.fillText('SUE TO KEEP THE LAWSUITS ALIVE', cx + 700, cy - 16);
     ctx.textAlign = 'left';
     ctx.globalAlpha = 1;
   }
@@ -247,8 +247,8 @@ export function standoffScene(g: SceneCtx): void {
       const la = easeOutCubic(clamp01((t - 3000 - i * 420) / 600));
       if (la <= 0) return;
       ctx.save(); ctx.globalAlpha = la; ctx.translate((1 - la) * 30, 0);
-      const x = 180 + i * 540, y = 660;
-      paper(ctx, x, y, 500, 86, { r: 4 });
+      const x = 184 + i * 520, y = 660;
+      paper(ctx, x, y, 480, 86, { r: 4 });
       setFont(ctx, 34, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.wax;
       ctx.fillText(String(i + 1).padStart(2, '0'), x + 28, y + 54);
       setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInk;
@@ -256,7 +256,7 @@ export function standoffScene(g: SceneCtx): void {
       ctx.restore();
     });
   }
-  title(g, 'The standoff', 'One contract. Two owners of the exit.', { x: 120, y: 136, size: 50, maxW: 1700 });
+  title(g, 'The standoff', 'One contract. Two owners of the exit.', { x: 184, y: 136, size: 50, maxW: 1560 });
   src(g, 0.6);
 }
 
@@ -379,6 +379,74 @@ export function billPageScene(g: SceneCtx): void {
   src(g, 0.8);
 }
 
+// ── F-40: the seal's fracture — the disc as 8 shards between jagged boundaries ─────────────────
+// Each boundary is a polyline from the seal's centre to its rim (unit vectors × r) with two
+// sideways jogs, so no crack is a straight radius; neighbouring shards share one, so at rest the
+// pieces tile the disc exactly. Four pairs of boundaries form lines through the centre and three
+// of those are drawn as dark fracture lines. Travel is per shard along its own radial direction:
+// the two left-facing shards get the 10 px minimum because the judgment number ends at x≈1304
+// and the seal's left rim sits at x≈1324; everything else opens 16–26 px toward the free right /
+// top / bottom of the sheet (the sheet edge is 60 px clear of the right rim).
+type Pt = [number, number];
+const SEAL_BOUNDARY_DEG = [-80, -30, -2, 48, 92, 150, 186, 228];   // uneven on purpose — a fracture, not a pie
+const SEAL_CRACK_LINES = [0, 1, 2];                     // boundary k and k+4 form one line through the centre
+const SEAL_TRAVEL = [22, 26, 24, 18, 16, 10, 10, 20];   // px at full parting
+const SEAL_TURN = [0.05, -0.07, 0.06, -0.05, 0.07, -0.03, 0.04, -0.06];   // rad at full parting
+const SEAL_BOUNDARIES: Pt[][] = SEAL_BOUNDARY_DEG.map((deg, k) => {
+  const a = (deg * Math.PI) / 180;
+  const j = (n: number): number => (hash01(k * 7.3 + n * 2.1) - 0.5) * 2;   // −1..1, fixed per boundary
+  const at = (radius: number, jogPx: number): Pt => { const aa = a + jogPx / (radius * 58); return [Math.cos(aa) * radius, Math.sin(aa) * radius]; };
+  return [at(0.07, j(1) * 2), at(0.36, j(2) * 6), at(0.68, -j(2) * 5 + j(3) * 2), at(1.08, j(4) * 3)];   // centre → two jogs → rim
+});
+const SEAL_SHARDS = SEAL_BOUNDARY_DEG.map((deg, i) => {
+  const n = SEAL_BOUNDARY_DEG.length;
+  const next = (i + 1) % n;
+  const a0 = (deg * Math.PI) / 180;
+  const deg1 = SEAL_BOUNDARY_DEG[next]; const a1 = deg1 <= deg ? ((deg1 + 360) * Math.PI) / 180 : (deg1 * Math.PI) / 180;
+  const poly: Pt[] = [...SEAL_BOUNDARIES[i]];
+  for (let a = a0 + 0.16; a < a1 - 0.02; a += 0.16) poly.push([Math.cos(a) * 1.08, Math.sin(a) * 1.08]);
+  poly.push(...[...SEAL_BOUNDARIES[next]].reverse());
+  const mid = (a0 + a1) / 2;
+  return { poly, from: SEAL_BOUNDARIES[i], to: SEAL_BOUNDARIES[next], fi: i, ti: next, gx: Math.cos(mid) * 0.6, gy: Math.sin(mid) * 0.6, dx: Math.cos(mid), dy: Math.sin(mid), travel: SEAL_TRAVEL[i], turn: SEAL_TURN[i] };
+});
+
+/**
+ * The cracked seal: the intact disc is clipped into its shards, each moved outward along its own
+ * radius and turned slightly about its own centre by the parting progress `p` (0 = just cracked,
+ * 1 = fully parted), so every shard keeps its exact piece of the embossing and its § ornament.
+ * Beneath them a dark wax-interior disc shows through the opening gaps as the fissures; the three
+ * fracture lines are inked darker still on top of it.
+ */
+function drawSealShards(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string, p: number): void {
+  const crack = rgba('#1A0A08', 0.9);
+  const trace = (pts: Pt[], ox: number, oy: number): void => { ctx.beginPath(); ctx.moveTo(ox + pts[0][0] * r, oy + pts[0][1] * r); for (let i = 1; i < pts.length; i++) ctx.lineTo(ox + pts[i][0] * r, oy + pts[i][1] * r); };
+  // the dark interior the cracks open onto, then the fracture lines
+  ctx.save();
+  ctx.fillStyle = mixHex(color, '#1A0A08', 0.8);
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.985, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = crack; ctx.lineWidth = 2.5 + 2.5 * p; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const k of SEAL_CRACK_LINES) for (const half of [k, (k + 4) % SEAL_BOUNDARIES.length]) { trace(SEAL_BOUNDARIES[half], cx, cy); ctx.stroke(); }
+  ctx.restore();
+  for (const s of SEAL_SHARDS) {
+    ctx.save();
+    ctx.translate(cx + s.dx * s.travel * p, cy + s.dy * s.travel * p);
+    ctx.translate(s.gx * r, s.gy * r); ctx.rotate(s.turn * p); ctx.translate(-s.gx * r, -s.gy * r);
+    trace(s.poly, 0, 0); ctx.closePath();
+    ctx.clip();
+    seal(ctx, 0, 0, r, { glyph: '§', color });
+    // the broken faces catch the lamp; the crack-line faces carry a dark edge inside that
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5;
+    ctx.strokeStyle = rgba('#FFFFFF', 0.22);
+    trace(s.from, 0, 0); ctx.stroke();
+    trace(s.to, 0, 0); ctx.stroke();
+    // the faces of the three fracture lines are inked dark inside their light rim
+    ctx.strokeStyle = crack; ctx.lineWidth = 2;
+    if (SEAL_CRACK_LINES.includes(s.fi)) { trace(s.from, 0, 0); ctx.stroke(); }
+    if (SEAL_CRACK_LINES.includes(s.ti)) { trace(s.to, 0, 0); ctx.stroke(); }
+    ctx.restore();
+  }
+}
+
 // ── sealCrack — the $18B judgment that was worth zero ───────────────────────
 export function sealCrackScene(g: SceneCtx): void {
   const { ctx, W, H, t, s } = g;
@@ -408,14 +476,14 @@ export function sealCrackScene(g: SceneCtx): void {
   const truth = g.sentenceIndex >= 4;
   const released = g.sentenceIndex >= 7;
   const scx = sh.x + sh.w - 118, scy = sh.y + 300, scr = 58;   // beside the number, clear of the footer
-  seal(ctx, scx, scy, scr, { glyph: '§', color: truth ? mixHex(PALETTE.wax, '#000000', 0.15) : PALETTE.wax });
+  const sealColor = truth ? mixHex(PALETTE.wax, '#000000', 0.15) : PALETTE.wax;
+  // F-40: the crack fires on the truth sentence and never rewinds. Inside that sentence the onset
+  // clock eases the shards apart over 700 ms; every later sentence shows them fully parted (the
+  // old lines re-animated on each sentence because sentenceOnsetT resets at every onset).
+  const crackP = truth ? (g.sentenceIndex === 4 ? easeOutCubic(clamp01(g.sentenceOnsetT / 700)) : 1) : 0;
+  if (crackP <= 0) seal(ctx, scx, scy, scr, { glyph: '§', color: sealColor });
+  else drawSealShards(ctx, scx, scy, scr, sealColor, crackP);
   if (truth) {
-    // the seal cracks — three fracture lines, the shards part
-    const cp = easeOutCubic(clamp01(g.sentenceOnsetT / 600));
-    ctx.save(); ctx.strokeStyle = rgba('#1A0A08', 0.9); ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(scx - scr, scy - 10); ctx.lineTo(scx - 20, scy + 6); ctx.lineTo(scx + 30, scy - 30 * cp); ctx.lineTo(scx + scr, scy - 18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(scx - 10, scy - scr); ctx.lineTo(scx + 4, scy + 20); ctx.lineTo(scx - 30, scy + scr); ctx.stroke();
-    ctx.restore();
     setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = PALETTE.wax;
     const facts = ['GHOSTWRITTEN BY PLAINTIFF\'S COUNSEL', 'JUDGE BRIBED', 'A FABRICATION WITH A COURT SEAL'];
     facts.forEach((f, i) => { const la = easeOutCubic(clamp01((g.sentenceOnsetT - i * 900) / 500)); if (la > 0) { ctx.save(); ctx.globalAlpha = la; ctx.fillStyle = PALETTE.wax; ctx.fillText(f, sh.x + 90, sh.y + 400 + i * 40); ctx.restore(); } });
@@ -428,10 +496,10 @@ export function sealCrackScene(g: SceneCtx): void {
     const st = g.sentenceOnsetT - 300;
     if (st > 0) {
       const k = Math.min(1, st / 140); const sc = 1.5 - 0.5 * easeOutCubic(k);
-      ctx.save(); ctx.translate(sh.x + 680, sh.y + 462); ctx.scale(sc, sc); ctx.rotate(-0.08);
+      ctx.save(); ctx.translate(sh.x + 768, sh.y + 432); ctx.scale(sc, sc); ctx.rotate(-0.08);   // 432: the stamp's lower corner cleared the footer line by 15 px at 462
       stamp(ctx, '$0 RECOVERED', 0, 0, { size: 54, rot: 0, color: PALETTE.wax, alpha: 0.92 * k, family: FONT_DISPLAY, weight: 700 });
       ctx.restore();
-      if (st < 320) shockwave(ctx, sh.x + 680, sh.y + 462, st, 0, 320, 0.5, PALETTE.wax);
+      if (st < 320) shockwave(ctx, sh.x + 768, sh.y + 432, st, 0, 320, 0.5, PALETTE.wax);
     }
   }
   setFont(ctx, 22, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft;
@@ -457,11 +525,11 @@ export function threeThingsScene(g: SceneCtx): void {
   cols.forEach((c, i) => {
     const la = easeOutCubic(clamp01((t - 500 - i * 260) / 600));
     if (la <= 0) return;
-    const x = 160 + i * 550, y = 300, w = 500, h = 280;
+    const x = 224 + i * 516, y = 300, w = 480, h = 280;   // sweep: inside the camera-safe area (the late-beat truck is ±~160 px)
     ctx.save(); ctx.globalAlpha = la; ctx.translate(0, (1 - la) * 40);
     paper(ctx, x, y, w, h, { r: 6 });
     seal(ctx, x + 70, y + 90, 42, { glyph: c.mark, color: i === 1 ? PALETTE.brassDeep : PALETTE.wax });
-    setFont(ctx, 48, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk;
+    setFont(ctx, 44, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk;
     ctx.fillText(c.k, x + 140, y + 105);
     ctx.fillStyle = PALETTE.brass; ctx.fillRect(x + 140, y + 128, 160 * la, 3);
     setFont(ctx, 30, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInk;
@@ -478,18 +546,18 @@ export function threeThingsScene(g: SceneCtx): void {
     fails.forEach((f, i) => {
       const la = easeOutCubic(clamp01((g.sentenceOnsetT - 400 - i * 260) / 600));
       if (la <= 0) return;
-      const x = 160 + i * 550, y = 620;
+      const x = 224 + i * 516, y = 620, w = 480;
       ctx.save(); ctx.globalAlpha = la; ctx.translate(0, (1 - la) * 24);
-      ctx.fillStyle = rgba(PALETTE.down, 0.16); ctx.fillRect(x, y, 500, 70);
+      ctx.fillStyle = rgba(PALETTE.down, 0.16); ctx.fillRect(x, y, w, 70);
       ctx.fillStyle = PALETTE.down; ctx.fillRect(x, y, 6, 70);
       setFontTracked(ctx, 24, 600, 0.16); ctx.fillStyle = PALETTE.ink;
       ctx.fillText(f, x + 28, y + 44);
       setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = PALETTE.down;
-      ctx.fillText('— SKIPPED', x + 380, y + 44);
+      ctx.textAlign = 'right'; ctx.fillText('— SKIPPED', x + w - 22, y + 44); ctx.textAlign = 'left';
       ctx.restore();
     });
   }
-  headline(ctx, 120, 136, 'THE SPINE ANSWER', 'Three things, purchased together.', { size: 54, maxW: 1680 });
+  headline(ctx, 184, 136, 'THE SPINE ANSWER', 'Three things, purchased together.', { size: 54, maxW: 1560 });
   declareOnScreenHeadline('Three things, purchased together.');
   src(g, 0.6);
 }

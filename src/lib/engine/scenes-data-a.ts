@@ -7,11 +7,12 @@
  * picture advances with the voice.
  */
 import { SceneCtx } from './scene-context';
-import { PALETTE, rgba, setFont, setFontTracked, setFontItalic, FONT_DISPLAY, FONT_UI, FONT_MONO, paper, seal, stamp, card, chip, mixHex, inkStroke } from './theme';
+import { PALETTE, rgba, setFont, setFontTracked, setFontItalic, FONT_DISPLAY, FONT_UI, FONT_MONO, paper, seal, stamp, card, chip, mixHex, inkStroke, chipWidth } from './theme';
 import { clamp01, easeOutCubic, easeInOutSine, hash01 } from './easing';
 import { room, land, src, tag, title, presenter, bullet, sidePresenter, X_LEFT } from './scenes-common';
 import { wrapText, arrow, bar, gauge, lineChart, ledgerRow, fmtInt, fmtMoney } from './charts';
 import { extrude, paperSheen, inkBleed, shockwave, lensStreak, glassShine } from './effects';
+import { presenterTapsAt } from './interact';
 import { registerRect } from './collision';
 
 const MONO = FONT_MONO;
@@ -49,7 +50,24 @@ function pnode(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   registerRect(`node:${title_.slice(0, 10)}`, x, y, w, h);
 }
 function tagAt(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, a: number, tone: 'up' | 'down' | 'gold' | 'neutral' = 'gold', size = 28): void { if (a > 0) tag(ctx, text, x, y, tone, { size, alpha: a }); }
+/** F-36: the explicit "no figure quoted" caption under a schematic bar — the script gives no dollar value, so the bar says so. */
+function unquantified(ctx: CanvasRenderingContext2D, x: number, y: number, alpha: number): void {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha; setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.inkSoft;
+  ctx.fillText('not quantified — illustrative', x, y);
+  ctx.restore();
+}
 const si = (g: SceneCtx, n: number): number => (g.sentenceIndex >= n ? easeOutCubic(clamp01(g.sentenceOnsetT / 600)) : 0);
+/** Beat-clock onset of sentence n — the moment a presenterTapsAt hand should ARRIVE. (The interact helper's `onWord` indexes the beat's
+ *  WORDS, not its sentences, so the sentence onset is passed explicitly through `arriveAt`.) The onset is remembered per beat once
+ *  sentence n has started, so the gesture clock stays continuous for the rest of the beat; a scrub that lands past sentence n
+ *  without ever rendering it falls back to 0 (the hand is simply long since arrived). */
+const TAP_ONSETS = new Map<string, number>();
+const sentenceOnset = (g: SceneCtx, n: number): number => {
+  const key = `${String(g.beat.scene.sceneKey)}#${n}`;
+  if (g.sentenceIndex === n) TAP_ONSETS.set(key, Math.max(0, g.beatT - g.sentenceOnsetT));
+  return TAP_ONSETS.get(key) ?? 0;
+};
 const T = (t: number, t0: number, d = 600) => easeOutCubic(clamp01((t - t0) / d));
 
 // ── flowDiagram — investor → claimant → case → proceeds ────────────────────
@@ -60,7 +78,11 @@ export function flowDiagramScene(g: SceneCtx): void {
   const nodes = [['INVESTOR', 'the funder'], ['CLAIMANT / LAW FIRM', 'or the claim itself'], ['THE CASE', 'judges · juries · evidence'], ['PROCEEDS', 'cash — or nothing']];
   const y = 400, w = 300, h = 130, gap = 440;
   nodes.forEach((n, i) => pnode(ctx, 170 + i * gap, y, w, h, T(t, 200 + i * 220), n[0], n[1]));
-  nodes.slice(0, -1).forEach((_, i) => arrow(ctx, 170 + i * gap + w + 10, y + 65, 170 + (i + 1) * gap - 10, y + 65, { color: PALETTE.goldDisplay, weight: 5, grow: T(t, 700 + i * 220) }));
+  nodes.slice(0, -1).forEach((_, i) => {
+    const ax0 = 170 + i * gap + w + 10, ax1 = 170 + (i + 1) * gap - 10, ay = y + 65;
+    arrow(ctx, ax0, ay, ax1, ay, { color: PALETTE.goldDisplay, weight: 5, grow: T(t, 700 + i * 220) });
+    coins(ctx, ax0, ax1, ay, t, 700 + i * 220 + 600 + 150, i);   // F-40: money starts moving once this arrow has fully grown
+  });
   // NON-RECOURSE stamps across the middle arrow
   const st = si(g, 1);
   if (st > 0) {
@@ -95,6 +117,27 @@ export function flowDiagramScene(g: SceneCtx): void {
   }
   src(g);
 }
+/** F-40: MONEY FLOW — brass coins travelling the shaft of one fully grown arrow (3 per arrow, looping every 1.6 s). Graphics, not
+ *  text: they stay on the arrow line between the tail and the arrowhead — and no label in this diagram ever sits on a shaft. */
+function coins(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, t: number, t0: number, seed = 0): void {
+  const on = clamp01((t - t0) / 450);
+  if (on <= 0) return;
+  const N = 3, PERIOD = 1600, r = 7, xa = x0 + 12, xb = x1 - 26;
+  ctx.save();
+  for (let k = 0; k < N; k++) {
+    const p = ((t - t0) / PERIOD + k / N + seed * 0.31) % 1;
+    const a = on * clamp01(p / 0.14) * clamp01((1 - p) / 0.14);
+    if (a <= 0.02) continue;
+    const x = xa + (xb - xa) * p;
+    ctx.globalAlpha = a * 0.18; ctx.fillStyle = PALETTE.goldDisplay; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = PALETTE.goldDisplay; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDeep; ctx.lineWidth = 2; ctx.stroke();                       // the darker rim
+    ctx.strokeStyle = rgba(PALETTE.brassDeep, 0.5); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r - 2.6, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = rgba(PALETTE.inkDeep, 0.6); ctx.beginPath(); ctx.arc(x - r * 0.34, y - r * 0.38, r * 0.26, 0, Math.PI * 2); ctx.fill();   // glint
+  }
+  ctx.restore();
+}
 
 // ── courtVsMarket — the court does not pause for earnings season ────────────
 export function courtVsMarketScene(g: SceneCtx): void {
@@ -103,10 +146,15 @@ export function courtVsMarketScene(g: SceneCtx): void {
   title(g, 'The sales pitch', 'A court does not pause for earnings season.');
   panel(ctx, 140, 320, 900, 430, 'THE INDEX');
   panel(ctx, 1100, 320, 680, 430, 'THE TRIAL CLOCK', 'gold');
-  const pts = Array.from({ length: 25 }, (_, i) => ({ x: i / 24, y: 0.62 + 0.22 * Math.sin(i * 0.7) - (i > 14 ? (i - 14) * 0.045 : 0) + (i > 5 && i < 8 ? 0.14 : 0) }));
-  lineChart(ctx, { x: 180, y: 380, w: 820, h: 300, points: pts, color: S, fill: S, draw: T(t, 300, 1600), grid: 2, startLabel: 'Q1', endLabel: 'TODAY', axisLabel: 'rates · earnings · the index' });
-  tagAt(ctx, 'earnings season', 560, 348, si(g, 1), 'neutral', 24);
-  tagAt(ctx, 'a bad quarter for the index', 200, 626, si(g, 2), 'down', 24);
+  // F-35: a FIXED, hand-authored schematic path (no sine): irregular rises and dips, one peak, then the steep final drop into TODAY.
+  // y is 0..1 with 1 = the top of the plot. It is a drawing, not a series — the axis caption says so.
+  const INDEX_PATH = [0.52, 0.61, 0.57, 0.66, 0.73, 0.64, 0.69, 0.81, 0.74, 0.77, 0.63, 0.55, 0.30, 0.09];
+  const pts = INDEX_PATH.map((y, i) => ({ x: i / (INDEX_PATH.length - 1), y }));
+  lineChart(ctx, { x: 180, y: 380, w: 820, h: 300, points: pts, color: S, fill: S, draw: T(t, 300, 1600), grid: 2, startLabel: 'Q1', endLabel: 'TODAY', axisLabel: 'schematic index · illustrative' });
+  // the two chips sit BESIDE the drawn curve (measured on the smoothed path): the first bump carries "earnings season" from above
+  // (curve runs y 466–502 under the chip's x-span), the final drop carries "a bad quarter" from below-left (curve y ≥ 519 above it)
+  tagAt(ctx, 'earnings season', 318, 394, si(g, 1), 'neutral', 24);
+  tagAt(ctx, 'a bad quarter for the index', 520, 588, si(g, 2), 'down', 24);
   // the trial clock — a flat brass line, a gavel mark at the verdict
   ctx.fillStyle = rgba(PALETTE.ink, 0.35); ctx.fillRect(1140, 540, 700, 2);
   ctx.fillStyle = PALETTE.goldDisplay; ctx.fillRect(1140, 538, 700 * T(t, 500, 1800), 5);
@@ -118,7 +166,7 @@ export function courtVsMarketScene(g: SceneCtx): void {
     ctx.save(); ctx.globalAlpha = book;
     for (let k = 0; k < 5; k++) { ctx.strokeStyle = rgba(S, 0.55); ctx.lineWidth = 3; ctx.beginPath(); for (let i = 0; i <= 30; i++) { const x = 200 + i * 26, yy = 420 + k * 30 + 18 * Math.sin(i * 0.5 + g.t / 900); if (i === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); } ctx.stroke(); }
     ctx.restore();
-    note(ctx, 'an allocator whose entire book rises and falls together', 200, 760, { alpha: book, maxW: 800 });
+    note(ctx, 'an allocator whose entire book rises and falls together', 140, 292, { alpha: book, maxW: 800 });   // between the headline's brass rule (y≈247) and the plate (y=320): at 246 the rule struck through the words; below the plate it entered the caption zone
   }
   tagAt(ctx, 'IT IS THE REASON THIS MARKET EXISTS', 1180, 740, si(g, 5), 'gold', 24);
   src(g);
@@ -135,7 +183,7 @@ export function durationDemoScene(g: SceneCtx): void {
   if (epi > 0) {
     const acc = easeOutCubic(clamp01((g.sentenceOnsetT - 1400) / 500));
     ctx.save(); ctx.globalAlpha = epi; ctx.translate(0, (1 - epi) * 16);
-    paper(ctx, 480, 256, 960, 92, { r: 4 });
+    paper(ctx, 480, 256, 880, 92, { r: 4 });   // 80 px narrower than before: the chips now anchor at 1740 (closing-truck margin) and the old 1440 edge ran under them
     setFontItalic(ctx, 30, 700); ctx.fillStyle = acc > 0 ? rgba(PALETTE.paperInk, 0.55) : PALETTE.paperInk;
     ctx.fillText('The verdict is not the risk that decides your outcome.', 510, 292);
     if (acc > 0) { ctx.globalAlpha = epi * acc; setFontItalic(ctx, 38, 700); ctx.fillStyle = W; ctx.fillText('The calendar is.', 510, 332); }
@@ -153,18 +201,29 @@ export function durationDemoScene(g: SceneCtx): void {
   setFont(ctx, 24, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'center';
   ctx.fillText(`Y${Math.round(yA + (yB - yA) * drag)}`, mx, 412);
   ctx.textAlign = 'left';
-  // two IRR panels
+  // two IRR panels — F-36: each bar carries an explicit "not quantified — illustrative" caption (the script quotes no dollar figure,
+  // so neither bar may imply one). The bars were shortened to make room for it INSIDE the plate; the caption baseline (681) keeps the
+  // guard's 14 px of clear plate below the text, the gauges lost 8 px of radius so the ring tops clear the panel titles.
   const fill = T(t, 400, 1200);
   const irrA = Math.round(iA * fill);
   const irrB = Math.round(iB * fill + (iA - iB) * (1 - drag) * fill);
-  panel(ctx, 180, 470, 560, 230, 'RESOLVES IN YEAR 3', 'up');
-  gauge(ctx, 320, 578, 66, irrA / 100, { color: U, text: `${irrA}%`, label: 'IRR — underwritten' });
-  bar(ctx, { x: 480, y: 570, w: 180, h: 120, grow: 0.62, color: PALETTE.goldDisplay, track: true, value: '$ recovered', alpha: 1 });
-  panel(ctx, 1180, 470, 620, 230, 'SAME CASE — RESOLVES IN YEAR 10', 'down');
-  gauge(ctx, 1320, 578, 66, irrB / 100, { color: D, text: `${irrB}%`, label: 'IRR — same win' });
-  bar(ctx, { x: 1480, y: 570, w: 200, h: 120, grow: 0.5 + 0.5 * drag, color: PALETTE.goldDisplay, track: true, value: '$ — LARGER', alpha: 1 });
-  tagAt(ctx, 'SAME WIN · MORE MONEY', 1500, 256, si(g, 3), 'gold', 22);
-  tagAt(ctx, 'HALF THE RETURN', 1500, 306, si(g, 3), 'down', 22);
+  panel(ctx, 180, 470, 600, 230, 'RESOLVES IN YEAR 3', 'up');
+  gauge(ctx, 312, 586, 58, irrA / 100, { color: U, text: `${irrA}%`, label: 'IRR — underwritten' });
+  bar(ctx, { x: 470, y: 566, w: 190, h: 92, grow: 0.62, color: PALETTE.goldDisplay, track: true, value: '$ recovered', alpha: 1 });
+  unquantified(ctx, 470, 681, fill);
+  panel(ctx, 1140, 470, 600, 230, 'SAME CASE — RESOLVES IN YEAR 10', 'down');   // the plate ends at 1740, not 1800: the beat's closing truck (+≈106 px) threw the 1800 edge 22 px off-frame
+  gauge(ctx, 1260, 586, 58, irrB / 100, { color: D, text: `${irrB}%`, label: 'IRR — same win' });
+  bar(ctx, { x: 1420, y: 566, w: 200, h: 92, grow: 0.5 + 0.5 * drag, color: PALETTE.goldDisplay, track: true, value: '$ — LARGER', alpha: 1 });
+  unquantified(ctx, 1420, 681, fill);
+  // U-04 contact verb: the host stands in the aisle between the two plates and taps the YEAR-10 gauge as the narration reaches
+  // "the annual return still collapses to twenty percent" (sentence 3). With the v1 loop library the fingertip sits 88 px right of
+  // the body at rig 1.35, so the body solves to x≈980 (guard band 855–1105: clear of both plates) and the brass leader bridges the
+  // last 134 px to the ring's left edge — it enters the plate BELOW the panel title, never across its words.
+  const tap = si(g, 3);
+  if (tap > 0) presenterTapsAt(g, { target: { x: 1202, y: 586 }, side: 'left', rig: 1.35, gap: 134, arriveAt: sentenceOnset(g, 3), alpha: tap });
+  const chipW = (s: string): number => { setFont(ctx, 22, 600, FONT_UI); return ctx.measureText(s).width + 40 + 22 * 0.9 + 10; };   // the same arithmetic chip() uses, so the right edge lands on 1740 — inside the frame under the beat's closing truck
+  tagAt(ctx, 'SAME WIN · MORE MONEY', 1740 - chipW('SAME WIN · MORE MONEY'), 256, si(g, 3), 'gold', 22);
+  tagAt(ctx, 'HALF THE RETURN', 1740 - chipW('HALF THE RETURN'), 306, si(g, 3), 'down', 22);
   setFont(ctx, 20, 500, MONO); ctx.fillStyle = PALETTE.inkFaint;
   ctx.fillText('Illustrative example — Legal Funding Journal duration-risk series, Part 1', 200, 790);
   src(g, 0.8);
@@ -215,15 +274,21 @@ export function marketReboundScene(g: SceneCtx): void {
     ctx.save(); ctx.globalAlpha = a; setFont(ctx, 24, 600, FONT_UI); ctx.fillStyle = tone === 'down' ? D : tone === 'up' ? U : PALETTE.inkSoft; ctx.textAlign = 'center'; ctx.fillText(sub, 315 + i * 300, base + 76); ctx.textAlign = 'left'; ctx.restore();
   });
   const s2 = si(g, 2);
+  // U-04 contact verb: the host stands to the RIGHT of the bars and taps the 2025 bar's top as "2025 reversed it" is spoken (sentence 2).
+  // The stat cards narrowed to 440 px (1300–1740) so his guard band (x ≤ 1288 at this rig) never plates them.
+  const tap = s2;
+  if (tap > 0) presenterTapsAt(g, { target: { x: 1012, y: 400 }, side: 'right', rig: 1.3, gap: 70, arriveAt: sentenceOnset(g, 2), alpha: tap });
   if (s2 > 0) {
     ctx.save(); ctx.globalAlpha = s2; ctx.translate(0, (1 - s2) * 20);
-    pnode(ctx, 1180, 380, 560, 120, 1, '346', 'transactions in 2025');
-    pnode(ctx, 1180, 520, 560, 120, easeOutCubic(clamp01((g.sentenceOnsetT - 300) / 600)), '39', 'active funders — U.S. commercial market');
+    pnode(ctx, 1300, 380, 440, 120, 1, '346', 'transactions in 2025');
+    pnode(ctx, 1300, 520, 440, 120, easeOutCubic(clamp01((g.sentenceOnsetT - 300) / 600)), '39', 'active funders — U.S. commercial market');
     ctx.restore();
   }
   tagAt(ctx, 'THE CAPITAL IS BACK', 1180, 180, si(g, 3), 'gold', 28);
   setFont(ctx, 20, 500, MONO); ctx.fillStyle = PALETTE.inkFaint;
-  ctx.fillText('New commitments, U.S. commercial litigation finance — Westfleet Advisors, The Westfleet Insider (2025); 2024 report via PR Newswire (2025)', 180, 840);
+  ctx.textAlign = 'right';
+  wrapText(ctx, 'New commitments, U.S. commercial litigation finance — Westfleet Advisors, The Westfleet Insider (2025); 2024 report via PR Newswire (2025)', 980, 20, 500, MONO).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 1740, 262 + li * 26));
+  ctx.textAlign = 'left';
   src(g, 0.7);
 }
 
@@ -239,7 +304,7 @@ export function memoVsTableScene(g: SceneCtx): void {
   setFontItalic(ctx, 48, 700); ctx.fillStyle = PALETTE.paperInk;
   ctx.fillText('“Strong case.', 200, 470); ctx.fillText('Good odds.”', 200, 530);
   setFont(ctx, 24, 500, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft;
-  ctx.fillText('read the pleadings · judge the merits · call it strong or weak', 200, 600);
+  wrapText(ctx, 'read the pleadings · judge the merits · call it strong or weak', 540, 24, 500, FONT_UI).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 200, 588 + li * 30));
   if (fade < 0.99) { ctx.strokeStyle = W; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(190, 500); ctx.lineTo(740, 500); ctx.stroke(); }
   ctx.restore();
   const ta = T(t, 900);
@@ -256,8 +321,8 @@ export function memoVsTableScene(g: SceneCtx): void {
   const sum = si(g, 4);
   if (sum > 0) { setFont(ctx, 34, 700, FONT_MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.fillText('Σ p = 100%', 1620, 738); ctx.textAlign = 'left'; }
   ctx.restore();
-  tagAt(ctx, 'no borrower cash flows — a future court event', 160, 790, si(g, 3), 'down', 24);
-  tagAt(ctx, 'THE MACHINE PRICES THE EVENT', 880, 790, si(g, 4), 'neutral', 24);
+  tagAt(ctx, 'no borrower cash flows — a future court event', 160, 292, si(g, 3), 'down', 24);   // above the paper it names — at the foot it sat in the caption's clearance
+  tagAt(ctx, 'THE MACHINE PRICES THE EVENT', 880, 292, si(g, 4), 'neutral', 24);
   src(g);
 }
 
@@ -278,12 +343,12 @@ export function pwermTreeScene(g: SceneCtx): void {
     if (a <= 0) return;
     const y = 330 + i * 66;
     arrow(ctx, rx + 120, ry, bx - 10, y + 22, { color: rgba(S, 0.7), weight: 3, grow: a, head: 12, curve: 0.1 });
-    panel(ctx, bx, y - 10, 760, 54, undefined);
-    setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = PALETTE.ink; ctx.fillText(b[0], bx + 24, y + 30);
+    panel(ctx, bx, y - 10, 760, 58, undefined);
+    setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = PALETTE.ink; ctx.fillText(b[0], bx + 24, y + 27);
     const wa = T(t, 2600 + i * 180);
-    setFont(ctx, 26, 600, MONO); ctx.fillStyle = S; ctx.fillText(`p = ${(b[1] / 100).toFixed(2)}`, bx + 330, y + 30);
-    ctx.save(); ctx.globalAlpha = wa; setFont(ctx, 24, 500, MONO); ctx.fillStyle = PALETTE.inkSoft; ctx.fillText(b[2], bx + 540, y + 30); ctx.restore();
-    ctx.save(); ctx.globalAlpha = wa; setFont(ctx, 22, 500, MONO); ctx.fillStyle = PALETTE.inkFaint; ctx.fillText(b[3], bx + 620, y + 30); ctx.restore();
+    setFont(ctx, 26, 600, MONO); ctx.fillStyle = S; ctx.fillText(`p = ${(b[1] / 100).toFixed(2)}`, bx + 330, y + 27);
+    ctx.save(); ctx.globalAlpha = wa; setFont(ctx, 24, 500, MONO); ctx.fillStyle = PALETTE.inkSoft; ctx.fillText(b[2], bx + 540, y + 27); ctx.restore();
+    ctx.save(); ctx.globalAlpha = wa; setFont(ctx, 22, 500, MONO); ctx.fillStyle = PALETTE.inkFaint; ctx.fillText(b[3], bx + 620, y + 27); ctx.restore();
   });
   const sum = si(g, 2);
   if (sum > 0) { tag(ctx, 'Σ p = 100% — the probabilities must sum to one', 980, 718, 'neutral', { size: 26, alpha: sum }); }
@@ -292,8 +357,9 @@ export function pwermTreeScene(g: SceneCtx): void {
     ctx.save(); ctx.globalAlpha = ev; ctx.translate(0, (1 - ev) * 20);
     paper(ctx, 150, 640, 760, 96, { r: 4 });
     setFont(ctx, 26, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk;
-    ctx.fillText('EXPECTED VALUE', 180, 684); setFont(ctx, 24, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText('Σ p × cash, discounted to today', 180, 716);
-    setFont(ctx, 40, 700, FONT_DISPLAY); ctx.fillStyle = W; ctx.textAlign = 'right'; ctx.fillText('= a number', 880, 718); ctx.textAlign = 'left';
+    ctx.fillText('EXPECTED VALUE', 180, 684); setFont(ctx, 24, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText('Σ p × cash, before discounting', 180, 716);
+    const evM = branches.reduce((acc, b) => acc + (b[1] / 100) * Number(b[2].replace(/[^0-9.]/g, '')), 0);
+    setFont(ctx, 40, 700, FONT_DISPLAY); ctx.fillStyle = W; ctx.textAlign = 'right'; ctx.fillText(`= $${evM.toFixed(1)}M`, 880, 718); ctx.textAlign = 'left';
     ctx.restore();
   }
   tagAt(ctx, 'A WEIGHTED AVERAGE OF FUTURES', 1000, 170, si(g, 4), 'gold', 24);
@@ -354,19 +420,20 @@ export function accretionTrapScene(g: SceneCtx): void {
   const fix = si(g, 2);
   if (fix > 0) {
     ctx.save(); ctx.globalAlpha = fix; ctx.translate((1 - fix) * 40, 0);
-    panel(ctx, 940, 330, 840, 405, 'THE FIX — BURFORD\'S REVISED METHODOLOGY', 'up');
-    tag(ctx, `cost of capital ${Number(s.rate ?? 8)}%`, 980, 390, 'neutral', { size: 26, iconDot: true });
-    tag(ctx, 'a fixed litigation discount', 1250, 390, 'gold', { size: 26 });
+    // the plate ends at 1720 (it was 1780): the beat's closing truck (+≈127 px at 1.046×) threw the old right edge 35 px off-frame
+    panel(ctx, 940, 330, 780, 405, 'THE FIX — BURFORD\'S REVISED METHODOLOGY', 'up');
+    tag(ctx, `cost of capital ${Number(s.rate ?? 8)}%`, 960, 390, 'neutral', { size: 26, iconDot: true });
+    tag(ctx, 'a fixed litigation discount', 1245, 390, 'gold', { size: 26 });
     // the value bolted to the price paid
-    ctx.fillStyle = rgba(PALETTE.ink, 0.4); ctx.fillRect(990, 640, 740, 2);
-    lineChart(ctx, { x: 990, y: 440, w: 740, h: 170, points: Array.from({ length: 9 }, (_, i) => ({ x: i / 8, y: 0.5 + 0.004 * i })), color: U, draw: fix, startLabel: 'inception', endLabel: 'every future mark', axisLabel: 'the model is bolted to the price paid' });
-    ctx.fillStyle = PALETTE.brass; ctx.beginPath(); ctx.arc(990, 525, 16, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = PALETTE.brassDeep; ctx.beginPath(); ctx.arc(990, 525, 8, 0, Math.PI * 2); ctx.fill();
-    note(ctx, 'calibrated so the value at inception equals exactly the capital deployed', 980, 706, { alpha: fix, size: 22, maxW: 760 });
+    ctx.fillStyle = rgba(PALETTE.ink, 0.4); ctx.fillRect(970, 640, 680, 2);
+    lineChart(ctx, { x: 970, y: 440, w: 680, h: 170, points: Array.from({ length: 9 }, (_, i) => ({ x: i / 8, y: 0.5 + 0.004 * i })), color: U, draw: fix, startLabel: 'inception', endLabel: 'every future mark' });   // the note below the chart carries this sentence; as a stacked axis caption it ran into it
+    ctx.fillStyle = PALETTE.brass; ctx.beginPath(); ctx.arc(970, 525, 16, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = PALETTE.brassDeep; ctx.beginPath(); ctx.arc(970, 525, 8, 0, Math.PI * 2); ctx.fill();
+    note(ctx, 'calibrated so the value at inception equals exactly the capital deployed', 940, 706, { alpha: fix, size: 22, maxW: 760 });
     ctx.restore();
   }
   tagAt(ctx, 'TIME ALONE CANNOT MANUFACTURE PROFIT', 940, 296, si(g, 5), 'up', 24);
-  tagAt(ctx, 'THE CLAUSE THAT LETS YOU TRUST THE STATEMENT', 1500, 150, si(g, 6), 'gold', 22);
+  tagAt(ctx, 'THE CLAUSE THAT LETS YOU TRUST THE STATEMENT', 1720 - chipWidth(ctx, 'THE CLAUSE THAT LETS YOU TRUST THE STATEMENT', { size: 22, iconDot: true }), 150, si(g, 6), 'gold', 22);   // right edge 1720: at 1800 the closing truck pushed it 38 px off-frame
   src(g);
 }
 
@@ -391,13 +458,13 @@ export function diligenceBillScene(g: SceneCtx): void {
   const cnt = si(g, 3);
   if (cnt > 0) {
     ctx.save(); ctx.globalAlpha = cnt; ctx.translate(0, (1 - cnt) * 20);
-    panel(ctx, 660, 360, 560, 300, 'ONE OPPORTUNITY · ONE SERIOUS LOOK', 'gold');
-    extrude(ctx, `$${Math.round(k * cnt)}k`, 940, 500, 130, { depth: 8, align: 'center', face: PALETTE.goldDisplay, side: PALETTE.brassDeep });
+    panel(ctx, 660, 360, 560, 332, 'ONE OPPORTUNITY · ONE SERIOUS LOOK', 'gold');
+    extrude(ctx, `$${Math.round(k * cnt)}k`, 940, 514, 130, { depth: 8, align: 'center', face: PALETTE.goldDisplay, side: PALETTE.brassDeep });
     setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = PALETTE.inkSoft; ctx.textAlign = 'center';
-    ctx.fillText('reportedly spent evaluating a single case', 940, 560); ctx.textAlign = 'left';
+    ctx.fillText('reportedly spent evaluating a single case', 940, 572); ctx.textAlign = 'left';
     // the fiscal quarter — 3 calendar months lit
-    for (let m = 0; m < 3; m++) { ctx.fillStyle = m < 3 * cnt ? PALETTE.brassDeep : rgba(PALETTE.ink, 0.2); ctx.fillRect(730 + m * 150, 600, 120, 26); }
-    setFont(ctx, 24, 600, FONT_MONO); ctx.fillStyle = PALETTE.ink; ctx.fillText(`${s.days ?? '60–90'} days · a fiscal quarter`, 730, 660);
+    for (let m = 0; m < 3; m++) { ctx.fillStyle = m < 3 * cnt ? PALETTE.brassDeep : rgba(PALETTE.ink, 0.2); ctx.fillRect(730 + m * 150, 606, 120, 26); }
+    setFont(ctx, 24, 600, FONT_MONO); ctx.fillStyle = PALETTE.ink; ctx.fillText(`${s.days ?? '60–90'} days · a fiscal quarter`, 730, 670);
     ctx.restore();
   }
   tagAt(ctx, 'A LUXURY CAR AND A FISCAL QUARTER', 1260, 360, si(g, 4), 'gold', 24);
@@ -445,9 +512,10 @@ export function forecastWeatherScene(g: SceneCtx): void {
   });
   ctx.fillStyle = rgba(PALETTE.ink, 0.5); ctx.fillRect(900, 690, 840, 2);
   setFont(ctx, 20, 500, MONO); ctx.fillStyle = PALETTE.inkFaint; ctx.fillText('0', 900, 720); ctx.textAlign = 'right'; ctx.fillText('≈ 1,100 days', 1740, 720); ctx.textAlign = 'left';
-  tagAt(ctx, 'COURT RECORDS → AN ALGORITHM (LEGALIST)', 720, 180, si(g, 4), 'neutral', 24);
+  tagAt(ctx, 'COURT RECORDS → AN ALGORITHM (LEGALIST)', 720, 236, si(g, 4), 'neutral', 24);   // below the headline row (it landed on the headline)
   tagAt(ctx, 'NOT GUESSED LIKE A MOOD', 720, 760, si(g, 5), 'gold', 24);
-  setFont(ctx, 20, 500, MONO); ctx.fillStyle = PALETTE.inkFaint; ctx.fillText('Illustrative forecast bands per venue — Criterica Intelligence platform documentation', 720, 800);
+  setFont(ctx, 20, 500, MONO); ctx.fillStyle = PALETTE.inkFaint; ctx.textAlign = 'right';
+  wrapText(ctx, 'Illustrative forecast bands per venue — Criterica Intelligence platform documentation', 980, 20, 500, MONO).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 1740, 316 + li * 26)); ctx.textAlign = 'left';   // under the chip, right-aligned (at the foot it ran off the frame and into the caption zone)
   src(g, 0.7);
 }
 
@@ -525,7 +593,7 @@ export function settledOnlyScene(g: SceneCtx): void {
   }
   const longer = si(g, 4);
   if (longer > 0) { ctx.save(); ctx.globalAlpha = longer; ctx.strokeStyle = W; ctx.lineWidth = 4; ctx.setLineDash([14, 10]); ctx.beginPath(); ctx.moveTo(mx(30), y + 130); ctx.lineTo(mx(30) + (mx(78) - mx(30)) * longer, y + 130); ctx.stroke(); ctx.setLineDash([]); setFontItalic(ctx, 30, 700); ctx.fillStyle = W; ctx.fillText('the true average of a funder\'s book is longer — no figure quoted, none invented', mx(12), y + 180); ctx.restore(); }
-  tagAt(ctx, 'REMEMBER WHICH CASES WERE LEFT OUT — THE ONES STILL COSTING YOU', 200, 180, si(g, 5), 'down', 24);
+  tagAt(ctx, 'REMEMBER WHICH CASES WERE LEFT OUT — THE ONES STILL COSTING YOU', 200, 236, si(g, 5), 'down', 24);   // below the headline row
   src(g);
 }
 

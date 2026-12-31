@@ -5,7 +5,7 @@
  *
  *   node tools/frame-dump.mjs --scene durationDemo --frac 0.7 --out f.png [--feed]
  *   node tools/frame-dump.mjs --at 120000 --out f.png
- *   node tools/frame-dump.mjs --sheet --out-dir preview/         (every scene, one frame)
+ *   node tools/frame-dump.mjs --sheet --out-dir preview/         (every scene, three frames: fracs 0.3 / 0.55 / 0.8)
  *
  * --voice: use ./voice-cache mp3 durations (render-kaggle --with-voice) instead
  *          of the deterministic word-duration estimate.
@@ -25,7 +25,7 @@ const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 
 const flag = (n) => process.argv.includes(`--${n}`);
 
 export const ENGINE_FILES = [
-  'theme', 'easing', 'effects', 'stage', 'particles', 'counsel3d', 'counsel2d', 'interact', 'charts', 'textfx',
+  'theme', 'easing', 'effects', 'stage', 'particles', 'counsel3d', 'counsel2d', 'interact', 'roomplate', 'charts', 'textfx',
   'collision', 'composition', 'scene-context', 'scene-props', 'scale-law', 'perception', 'analytics',
   'scenes-common', 'scenes-presenter', 'scenes-statement', 'scenes-docs', 'scenes-data-a', 'scenes-data-b', 'scenes',
   'script-data', 'pipeline-helpers', 'pipeline', 'timeline', 'director', 'beds', 'score', 'audio',
@@ -97,6 +97,7 @@ async function main() {
   if (flag('guard')) guard.collisionGuard.enabled = true;
   const canvas = createCanvas(1920, 1080);
   const ctx = canvas.getContext('2d');
+  if (flag('guard')) guard.installTextCapture(ctx);
   const render = (t, out) => {
     drawFrame(ctx, tl, t, OPTS);
     fs.writeFileSync(out, canvas.toBuffer('image/png'));
@@ -111,8 +112,11 @@ async function main() {
       const type = b.beat.scene.type;
       if (seen.has(type) || !b.sentences.length) continue;
       seen.add(type);
-      const mid = b.startMs + (b.endMs - b.startMs) * Number(arg('frac', 0.55));
-      render(mid, path.join(dir, `sheet-${type}.png`));
+      // F-54: three samples per scene — one frame per scene sampled past collisions that only exist early or late in a beat
+      for (const f of [0.3, 0.55, 0.8]) {
+        const mid = b.startMs + (b.endMs - b.startMs) * f;
+        render(mid, path.join(dir, f === 0.55 ? `sheet-${type}.png` : `sheet-${type}-f${String(Math.round(f * 100)).padStart(3, '0')}.png`));
+      }
     }
     console.log(`timeline: ${(tl.durationMs / 60000).toFixed(1)} min, ${tl.beats.length} beats`);
     return;

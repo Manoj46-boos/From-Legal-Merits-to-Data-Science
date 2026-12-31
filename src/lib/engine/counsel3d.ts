@@ -12,8 +12,9 @@
  *   - registers the body band with the collision guard,
  *   - falls back cleanly (returns false) so counsel2d can draw instead.
  */
-import { PALETTE, rgba, setFont } from './theme';
+import { PALETTE, rgba, setFont, offscreen } from './theme';
 import { registerRect } from './collision';
+import { preloadRoomPlates } from './roomplate';
 
 export const LOOPS3D_NAMES = ['walk', 'present', 'point', 'think', 'wave', 'read', 'palms', 'crossarms', 'shock', 'reach'] as const;
 export type Loop3dName = typeof LOOPS3D_NAMES[number];
@@ -38,7 +39,7 @@ let canvasFactory: (() => { c: HTMLCanvasElement | import('canvas').Canvas; ctx:
 export function setCanvasFactory(f: typeof canvasFactory): void { canvasFactory = f; }
 
 function assetPath(loop: Loop3dName, i: number): string {
-  const f = `f${String(i).padStart(4, '0')}.png`;
+  const f = `f${String(i + 1).padStart(4, '0')}.png`;   // files are 1-based (f0001…), indices 0-based — index 0 is frame 1
   if (isNode) {
     try {
       const dir = (typeof __dirname === 'string') ? __dirname : null;
@@ -99,6 +100,7 @@ export function preloadLoops3d(): Promise<void> {
       }
     }
     await Promise.all(jobs);
+    await preloadRoomPlates();   // the room plates load with the sprite library (every render entry point awaits this)
   })();
   return loading;
 }
@@ -154,7 +156,7 @@ export function drawCounsel3d(
   groundY: number,
   t: number,
   opts: Counsel3dOpts
-): { ok: boolean; mouth?: { x: number; y: number; head: number } } {
+): { ok: boolean; mouth?: { x: number; y: number; head: number; yaw?: number } } {
   const loop = opts.pose;
   const n = frameCount(loop);
   const fi = opts.freezeAt !== undefined ? loopFrameAt(loop, opts.freezeAt, opts.seed) : loopFrameAt(loop, t, opts.seed);
@@ -170,19 +172,37 @@ export function drawCounsel3d(
   if (!opts.measureOnly) {
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, opts.alpha ?? 1));
+    // LIGHT WRAP + ROOM TINT: the sprite passes through a scratch layer — a blurred brass silhouette
+    // (the key light spilling around the shoulders), the sprite itself, then an evergreen wash confined
+    // to its pixels — so the figure sits IN the room instead of being pasted on it.
+    const spr = offscreen(FRAME_W, FRAME_H);
+    spr.clearRect(0, 0, FRAME_W, FRAME_H);
+    spr.save();
+    // (review round 1, F-41/F-46: the halo read as a sticker outline — alpha 0.6 → 0.32, blur 16 → 11)
+    spr.shadowColor = rgba(PALETTE.lamp, 0.32); spr.shadowBlur = 11; spr.shadowOffsetX = FRAME_W * 2;
+    spr.drawImage(img as CanvasImageSource, -FRAME_W * 2, 0);
+    spr.restore();
+    spr.drawImage(img as CanvasImageSource, 0, 0);
+    spr.globalCompositeOperation = 'source-atop';
+    spr.fillStyle = 'rgba(16,56,60,0.085)';
+    spr.fillRect(0, 0, FRAME_W, FRAME_H);
+    spr.globalCompositeOperation = 'source-over';
     if (pl.flip) {
       ctx.translate(x, 0); ctx.scale(-1, 1); ctx.translate(-x, 0);
-      ctx.drawImage(img as CanvasImageSource, x - (FRAME_W / 2) * pl.s, pl.dy, w, h);
+      ctx.drawImage(spr.canvas as CanvasImageSource, x - (FRAME_W / 2) * pl.s, pl.dy, w, h);
     } else {
-      ctx.drawImage(img as CanvasImageSource, pl.dx, pl.dy, w, h);
+      ctx.drawImage(spr.canvas as CanvasImageSource, pl.dx, pl.dy, w, h);
     }
     ctx.restore();
-    registerRect('counsel3d', band.x, band.y, band.w, band.h);
+    registerRect(`counsel3d@${Math.round(x)},${Math.round(groundY)}`, band.x, band.y, band.w, band.h, 'host');   // v2: the figure is a HOST — host-vs-content applies
   }
   const m = anchorScreen(pl, p0.mouth[0], p0.mouth[1]);
   const tp = anchorScreen(pl, p0.top[0], p0.top[1]);
   const ch = anchorScreen(pl, p0.chin[0], p0.chin[1]);
-  return { ok: true, mouth: { x: m.x, y: m.y, head: Math.max(10, (ch.y - tp.y) * 0.5) } };
+  const a0 = meta?.loops?.present?.anchors?.[0];
+  const dx0 = a0 ? a0.mouth[0] - a0.head[0] : 0;
+  const yaw = Math.max(-1, Math.min(1, (p0.mouth[0] - p0.head[0] - dx0) / 10)) * (pl.flip ? -1 : 1);   // −1 facing screen-left … +1 screen-right
+  return { ok: true, mouth: { x: m.x, y: m.y, head: Math.max(10, (ch.y - tp.y) * 0.5), yaw } };
 }
 
 /** Preston-Blair-lite viseme from the active word's first letter. */
@@ -212,26 +232,41 @@ export function talkAt(t: number, wordTimes: number[]): number {
 export interface MouthOpts { talk: number; viseme: 'A' | 'B' | 'C' | 'D' | 'E' | 'X'; flip: boolean; smile?: number }
 
 /** The mouth, drawn on the 3D head. Width follows the head's on-screen radius. */
-export function drawMouth(ctx: CanvasRenderingContext2D, m: { x: number; y: number; head: number }, o: MouthOpts): void {
+export function drawMouth(ctx: CanvasRenderingContext2D, m: { x: number; y: number; head: number; yaw?: number }, o: MouthOpts): void {
   const u = m.head;                       // head radius px
-  const w = u * 0.36 * (o.viseme === 'C' || o.viseme === 'E' ? 1.08 : 1);
+  const yaw = Math.max(-1, Math.min(1, m.yaw ?? 0));   // head turn from the anchors: the lips ride the turning face and narrow with it
+  const w = u * 0.36 * (o.viseme === 'C' || o.viseme === 'E' ? 1.08 : 1) * (1 - 0.28 * Math.abs(yaw));
+  const cx = m.x + yaw * u * 0.07;
   const open = o.talk * (o.viseme === 'A' ? 0.1 : o.viseme === 'B' ? 0.42 : o.viseme === 'E' ? 0.8 : 0.62);
   const h = Math.max(1.4, u * 0.30 * open);
   const smile = (o.smile ?? 0) * u * 0.05;
   ctx.save();
   ctx.lineCap = 'round';
   if (open > 0.06) {
-    ctx.fillStyle = 'rgba(74,26,22,0.92)';
+    // an open mouth is a LENS — shallow upper lip, full lower lip — shaded top to bottom, with a teeth glint and a tongue shade
+    const g = ctx.createLinearGradient(0, m.y - h / 2, 0, m.y + h / 2);
+    g.addColorStop(0, 'rgba(56,18,16,0.95)'); g.addColorStop(0.55, 'rgba(98,34,30,0.95)'); g.addColorStop(1, 'rgba(156,74,66,0.95)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(m.x, m.y, w / 2, h / 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (open > 0.35) { ctx.fillStyle = 'rgba(236,214,196,0.5)'; ctx.beginPath(); ctx.ellipse(m.x, m.y - h * 0.3, w * 0.34, h * 0.16, 0, 0, Math.PI * 2); ctx.fill(); }
+    ctx.moveTo(cx - w / 2, m.y - smile * 0.4);
+    ctx.quadraticCurveTo(cx, m.y - h * 0.55 - smile * 0.2, cx + w / 2, m.y - smile * 0.4);
+    ctx.quadraticCurveTo(cx + w * 0.05 * yaw, m.y + h * 0.6, cx - w / 2, m.y - smile * 0.4);
+    ctx.closePath(); ctx.fill();
+    if (open > 0.35) { ctx.fillStyle = 'rgba(240,228,214,0.6)'; ctx.beginPath(); ctx.ellipse(cx, m.y - h * 0.3, w * 0.34, h * 0.13, 0, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = 'rgba(176,90,84,0.5)'; ctx.beginPath(); ctx.ellipse(cx, m.y + h * 0.27, w * 0.3, h * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(76,32,28,0.9)'; ctx.lineWidth = Math.max(1.2, u * 0.05); ctx.stroke();
   } else {
-    ctx.strokeStyle = 'rgba(90,42,34,0.9)';
-    ctx.lineWidth = Math.max(1.3, u * 0.07);
+    // closed: the lip seam in shadow, the lower lip catching the upper-left key light
+    ctx.strokeStyle = 'rgba(84,36,32,0.92)';
+    ctx.lineWidth = Math.max(1.4, u * 0.075);
     ctx.beginPath();
-    ctx.moveTo(m.x - w / 2, m.y - smile);
-    ctx.quadraticCurveTo(m.x, m.y + smile + u * 0.02, m.x + w / 2, m.y - smile);
+    ctx.moveTo(cx - w / 2, m.y - smile);
+    ctx.quadraticCurveTo(cx, m.y + smile + u * 0.02, cx + w / 2, m.y - smile);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,238,226,0.3)'; ctx.lineWidth = Math.max(1, u * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.34, m.y + u * 0.055 - smile * 0.5);
+    ctx.quadraticCurveTo(cx - w * 0.05, m.y + u * 0.09, cx + w * 0.2, m.y + u * 0.05 - smile * 0.5);
     ctx.stroke();
   }
   ctx.restore();

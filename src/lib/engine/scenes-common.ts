@@ -8,7 +8,8 @@ import { paintBg, scenePlate, PALETTE, rgba, setFont, FONT_DISPLAY, FONT_UI, chi
 import { clamp01, easeOutCubic } from './easing';
 import { drawCounsel3d, drawMouth, talkAt, visemeOf, drawCounselContactShadow, Loop3dName } from './counsel3d';
 import { drawCounsel2d, POSES, blendPose, walkIn, Pose } from './counsel2d';
-import { lightRays, subjectHalo } from './effects';
+import { lightRays, subjectHalo, dustMotes } from './effects';
+import { roomPlate } from './roomplate';
 import { drawStageWorld } from './stage';
 import { headline, sourceTag, wrapText } from './charts';
 
@@ -21,9 +22,26 @@ export const X_LEFT = 470, X_RIGHT = 1450;
 export function room(g: SceneCtx, opts: { stage?: boolean; rays?: boolean; tone?: 'up' | 'down' | 'gold' | 'neutral'; plate?: boolean } = {}): void {
   const { ctx, W, H } = g;
   paintBg(ctx, W, H, g.t, g.chapterTone);
+  // THE SET (U-05): the 3D room plate sits under everything with a slow parallax (3.5 % → 1 % across the
+  // beat, ±6 px sideways), under a veil that keeps every ink legible; the windows dim behind the headline band.
+  const plate = roomPlate(opts.tone ?? (g.chapterTone as string) ?? 'gold');
+  if (plate) {
+    const s = 1.035 - 0.025 * Math.min(1, Math.max(0, g.beatP));
+    const ox = Math.sin(g.t / 1900) * 6, oy = Math.cos(g.t / 2300) * 4;
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    if (opts.stage) { ctx.translate(W, 0); ctx.scale(-1, 1); }   // presenter scenes: the set is mirrored so the lamp sits on the far side of the figure
+    ctx.drawImage(plate as CanvasImageSource, 960 - 960 * s - (opts.stage ? ox : -ox), 540 - 540 * s + oy, W * s, H * s);
+    ctx.restore();
+    ctx.fillStyle = rgba(PALETTE.bgTop, 0.5); ctx.fillRect(0, 0, W, H);
+    const veil = ctx.createLinearGradient(0, 0, 0, 360);
+    veil.addColorStop(0, rgba(PALETTE.bgTop, 0.55)); veil.addColorStop(1, rgba(PALETTE.bgTop, 0));
+    ctx.fillStyle = veil; ctx.fillRect(0, 0, W, 360);
+  }
   if (opts.plate !== false) scenePlate(ctx, W, H, opts.tone ?? (g.chapterTone as 'up' | 'down' | 'gold' | 'neutral') ?? 'gold', 0.9);
   if (opts.rays !== false) lightRays(ctx, W, H, g.t, 0.22, { intensity: 0.9 });
-  if (opts.stage) drawStageWorld(ctx, W, H, g.t, null, g.chapterTone);
+  dustMotes(ctx, W, H, g.t, 0.18, 0.66, 0.55);   // dust drifting in the lamplight — the room never sits still
+  if (opts.stage && !plate) drawStageWorld(ctx, W, H, g.t, null, g.chapterTone);   // with the 3D set under it the 2D arch outline would double the architecture
 }
 
 /** Top-left title block. Returns the y after the block. */
@@ -74,6 +92,9 @@ export function presenter(g: SceneCtx, o: PresenterOpts = {}): { x: number; mout
   const entrance = o.entrance ?? 'none';
   const seed = o.seed ?? 3;
   let x = x0, alpha = o.alpha ?? 1, walking = false, pose: Loop3dName = GESTURE_LOOP[gesture] ?? 'present', loopT = t;
+  // GESTURE ROTATION (F-03): a speaking presenter changes posture every two sentences — present → point → palms —
+  // so no beat holds one gesture for its whole length (reading and waving keep their loop).
+  if (t > 2400 && ['present', 'point', 'palms', 'cross', 'idle'].includes(gesture)) pose = (['present', 'point', 'palms'] as Loop3dName[])[Math.floor(g.sentenceIndex / 2) % 3];
   if (entrance === 'walk') {
     const w = walkIn(t, x0 - 560 * (faceDir === 'right' ? 1 : -1), x0, 1600, POSES.idle);
     x = w.x;

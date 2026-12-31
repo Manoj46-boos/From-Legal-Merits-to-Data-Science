@@ -19,7 +19,7 @@ const D = PALETTE.down, U = PALETTE.up, S = PALETTE.steel, W = PALETTE.wax;
 function panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, label?: string, tone?: 'up' | 'down' | 'neutral' | 'gold'): void {
   card(ctx, x, y, w, h, { r: 8, fill: '#0B2E33' });
   glassShine(ctx, x, y, w, h, 8, 0.06);
-  if (label) { setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = tone === 'down' ? D : tone === 'up' ? U : tone === 'neutral' ? S : PALETTE.goldInk; ctx.fillText(label.toUpperCase(), x + 28, y + 40); }
+  if (label) { setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = tone === 'down' ? D : tone === 'up' ? U : tone === 'neutral' ? S : PALETTE.goldInk; ctx.fillText(label.toUpperCase(), x + 28, y + 40); }
   registerRect(`panel@${Math.round(x)},${Math.round(y)}`, x, y, w, h);
 }
 function note(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, opts: { color?: string; size?: number; alpha?: number; italic?: boolean; maxW?: number } = {}): void {
@@ -42,6 +42,19 @@ function pnode(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   registerRect(`node:${title_.slice(0, 10)}`, x, y, w, h);
 }
 function tagAt(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, a: number, tone: 'up' | 'down' | 'gold' | 'neutral' = 'gold', size = 28): void { if (a > 0) tag(ctx, text, x, y, tone, { size, alpha: a }); }
+/** F-39: the key to a dot field — swatch + 22px label pairs on one baseline (room ink, so it reads on the dark plates). Returns the x after the last item. */
+function legendRow(ctx: CanvasRenderingContext2D, x: number, y: number, items: Array<[string, string]>, alpha: number): number {
+  if (alpha <= 0) return x;
+  ctx.save(); ctx.globalAlpha = alpha;
+  let xx = x;
+  for (const [col, label] of items) {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(xx + 8, y - 8, 8, 0, Math.PI * 2); ctx.fill();
+    setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.ink; ctx.fillText(label, xx + 26, y);
+    xx += 26 + ctx.measureText(label).width + 40;
+  }
+  ctx.restore();
+  return xx;
+}
 const si = (g: SceneCtx, n: number): number => (g.sentenceIndex >= n ? easeOutCubic(clamp01(g.sentenceOnsetT / 600)) : 0);
 const T = (t: number, t0: number, d = 600) => easeOutCubic(clamp01((t - t0) / d));
 
@@ -89,6 +102,10 @@ export function twoDoorsScene(g: SceneCtx): void {
   tagAt(ctx, 'private-credit-like returns', 300, 640, si(g, 2), 'up', 22);
   tagAt(ctx, '19% of 2024 commitments carried contingent-risk insurance', 1000, 640, si(g, 3), 'gold', 22);
   tagAt(ctx, 'A NASCENT SECONDARY TRADE — “SOMETIMES.”', 1000, 700, si(g, 4), 'neutral', 22);
+  // U-04 contact verb: the aisle between the doors (x 765–1000) is the one clear column in this scene. At rig 1.1 the figure's
+  // band spans x 783–987 — 18px off the FUND door, 13px off the chips — and his fingertip lands `gap` short of the DIRECT
+  // door's frame at the height of its headline IRR. He arrives on sentence 1 ("the headline numbers are seductive").
+  presenterTapsAt(g, { target: { x: 1058, y: 512 }, side: 'left', rig: 1.1, gap: 136, onWord: 2, alpha: si(g, 1) });
   src(g);
 }
 
@@ -104,25 +121,30 @@ export function adverseSelectionScene(g: SceneCtx): void {
   desks.forEach((d, i) => {
     const a = T(t, 300 + i * 160) * 0.5 + row * 0.5 * T(t, 300 + i * 160);
     if (a <= 0) return;
-    const x = 160 + i * 330, y = 604;
+    const x = 160 + i * 330, y = 614;   // F-36: 10px lower — the taller HBS plate (to y=600) keeps clear of the desk row
     ctx.save(); ctx.globalAlpha = a;
     paper(ctx, x, y, 280, 70, { r: 4, aged: 0.5 });
-    setFontTracked(ctx, 20, 600, 0.16); ctx.fillStyle = i === 4 ? W : PALETTE.paperInk; ctx.fillText(d, x + 24, y + 44);
+    setFontTracked(ctx, 22, 600, 0.16); ctx.fillStyle = i === 4 ? W : PALETTE.paperInk; ctx.fillText(d, x + 24, y + 44);
     if (i < 4) { arrow(ctx, x + 290, y + 35, x + 318, y + 35, { color: D, weight: 3, grow: row }); for (let k = 0; k < i + 1; k++) { ctx.fillStyle = rgba(D, 0.5); ctx.beginPath(); ctx.arc(x + 200 + (k % 2) * 26, y + 40 + Math.floor(k / 2) * 20, 9, 0, Math.PI * 2); ctx.fill(); } }
     ctx.restore();
   });
-  tagAt(ctx, '“WHO PASSED ON THIS, AND WHY?”', 1840 - chipWidth(ctx, '“WHO PASSED ON THIS, AND WHY?”', { size: 22 }), 560, si(g, 7), 'gold', 22);
+  tagAt(ctx, '“WHO PASSED ON THIS, AND WHY?”', 1800 - chipWidth(ctx, '“WHO PASSED ON THIS, AND WHY?”', { size: 22, iconDot: true }), 560, si(g, 7), 'gold', 22);
   // the HBS study — co-invest vs solo
   const study = si(g, 2);
   if (study > 0) {
     ctx.save(); ctx.globalAlpha = study; ctx.translate(0, (1 - study) * 20);
-    panel(ctx, 150, 300, 760, 280, 'HARVARD BUSINESS SCHOOL — DIRECT PE INVESTING', 'neutral');
+    // F-36: the plate grows to 300 so it can say, in words, what the bars cannot: the study gives direction, not magnitude
+    panel(ctx, 150, 300, 760, 300, 'HARVARD BUSINESS SCHOOL — DIRECT PE INVESTING', 'neutral');
     setFont(ctx, 40, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.ink; ctx.fillText(`${years} years · ${inst} large institutions`, 180, 384);
-    setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.inkSoft; ctx.fillText('deals chosen by the institutions themselves, alongside their fund commitments', 180, 420);
+    setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.inkSoft;
+    wrapText(ctx, 'deals chosen by the institutions themselves, alongside their fund commitments', 700, 22, 500, FONT_UI).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 180, 412 + li * 26));
     // two rows: co-invest (offered) underperformed · solo (own digging) outperformed
     const co = si(g, 3), so = si(g, 4);
-    ledgerRow(ctx, 170, 476, 720, 'Co-invest — offered', 38, 100, { grow: co, color: D, valueText: 'UNDERPERFORMED', onPaper: false, rowH: 30 });
-    ledgerRow(ctx, 170, 534, 720, 'Solo — own digging', 70, 100, { grow: so, color: U, valueText: 'OUTPERFORMED', onPaper: false, rowH: 30 });
+    ledgerRow(ctx, 170, 470, 720, 'Co-invest — offered', 38, 100, { grow: co, color: D, valueText: 'UNDERPERFORMED', onPaper: false, rowH: 30 });
+    ledgerRow(ctx, 170, 522, 720, 'Solo — own digging', 70, 100, { grow: so, color: U, valueText: 'OUTPERFORMED', onPaper: false, rowH: 30 });
+    // F-36: the script quotes no numbers — bar lengths are illustrative, and the caption says so (22px UI, inkSoft, 21px clear of the plate's foot)
+    setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.inkSoft;
+    ctx.fillText('not quantified — HBS study gives direction only, not magnitudes', 180, 574);
     ctx.restore();
   }
   tagAt(ctx, 'DEALS MADE AVAILABLE ARE THE ONES PROFESSIONALS WOULD RATHER SHARE', 150, 712, si(g, 5), 'down', 22);
@@ -143,10 +165,10 @@ export function settlementFloorScene(g: SceneCtx): void {
   bar(ctx, { x: x + 60, y: y + 160, w: w - 120, h: 200, grow: (J / 50) * T(t, 300, 900), color: S, track: true, alpha: 1 });
   // the floor line
   const fl = si(g, 2);
-  if (fl > 0) { ctx.strokeStyle = PALETTE.goldDisplay; ctx.lineWidth = 5; ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (F / 50)); ctx.lineTo(x + 60 + (w - 120) * fl, y + 360 - 200 * (F / 50)); ctx.stroke(); ctx.setLineDash([]); setFont(ctx, 24, 700, MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.fillText(`FLOOR $${F}M — either way`, x + w - 36, y + 360 - 200 * (F / 50) - 18); ctx.textAlign = 'left'; }
+  if (fl > 0) { ctx.strokeStyle = PALETTE.goldDisplay; ctx.lineWidth = 5; ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (F / 50)); ctx.lineTo(x + 60 + (w - 120) * fl, y + 360 - 200 * (F / 50)); ctx.stroke(); ctx.setLineDash([]); setFont(ctx, 24, 700, MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.fillText(`FLOOR $${F}M — either way`, x + w - 72, y + 360 - 200 * (F / 50) - 18); ctx.textAlign = 'left'; }
   // expected value falls
   const ev = si(g, 3);
-  if (ev > 0) { ctx.strokeStyle = D; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (J / 50)); ctx.lineTo(x + 60, y + 360 - 200 * ((J + (E - J) * ev) / 50)); ctx.stroke(); ctx.fillStyle = D; ctx.fillRect(x + 44, y + 360 - 200 * ((J + (E - J) * ev) / 50) - 4, 32, 8); setFont(ctx, 22, 600, MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.fillText(`EV falls to $${E}M`, x + w - 36, y + 360 - 200 * ((J + (E - J) * ev) / 50) - 12); ctx.textAlign = 'left'; }
+  if (ev > 0) { ctx.strokeStyle = D; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 60, y + 360 - 200 * (J / 50)); ctx.lineTo(x + 60, y + 360 - 200 * ((J + (E - J) * ev) / 50)); ctx.stroke(); ctx.fillStyle = D; ctx.fillRect(x + 44, y + 360 - 200 * ((J + (E - J) * ev) / 50) - 4, 32, 8); setFont(ctx, 22, 600, MONO); ctx.fillStyle = PALETTE.paperInk; ctx.textAlign = 'right'; ctx.textAlign = 'left'; ctx.fillText(`EV falls to $${E}M`, x + 84, y + 360 - 200 * ((J + (E - J) * ev) / 50) + 28); }
   // two paths
   const px = 860, pw = 880;
   panel(ctx, px, 300, pw, 190, 'A RATIONAL PLAINTIFF SETTLES', 'up');
@@ -156,9 +178,10 @@ export function settlementFloorScene(g: SceneCtx): void {
   panel(ctx, px, 530, pw, 200, 'THIS PLAINTIFF WILL NOT — TRIAL IS A FREE LOTTERY TICKET', 'down');
   if (trial > 0) {
     ctx.save(); ctx.globalAlpha = trial;
-    arrow(ctx, px + 60, 660, px + pw - 60, 660, { color: D, weight: 5, grow: trial, head: 18 });
     setFont(ctx, 32, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.ink; ctx.fillText(`trial pays $${F}M either way`, px + 60, 600);
-    setFont(ctx, 24, 500, FONT_UI); ctx.fillStyle = D; ctx.fillText(`free for the plaintiff · paid for by you, the funder — owner of the entire downside`, px + 60, 636);
+    setFont(ctx, 24, 500, FONT_UI); ctx.fillStyle = D;
+    wrapText(ctx, `free for the plaintiff · paid for by you, the funder — owner of the entire downside`, pw - 120, 24, 500, FONT_UI).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, px + 60, 634 + li * 28));
+    arrow(ctx, px + 60, 690, px + pw - 60, 690, { color: D, weight: 5, grow: trial, head: 18 });
     ctx.restore();
   }
   const st = si(g, 7);
@@ -175,9 +198,12 @@ export function scarOrObituaryScene(g: SceneCtx): void {
   const d1 = si(g, 1);
   if (d1 > 0) { pnode(ctx, 150, 300, 420, 120, d1, 'DILIGENCE', 'verifies documents'); pnode(ctx, 640, 300, 480, 120, d1, 'THE PEOPLE WHO MADE THEM', 'integrity — cannot be verified', 'down'); }
   const fund = si(g, 2), single = si(g, 3);
-  panel(ctx, 150, 470, 760, 260, 'A DIVERSIFIED FUND — ABSORBS IT AS A SCAR', 'up');
-  if (fund > 0) for (let i = 0; i < 48; i++) { const x = 190 + (i % 12) * 58, y = 540 + Math.floor(i / 12) * 50; ctx.fillStyle = i === 20 ? D : rgba(S, 0.8); ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); }
-  lineChart(ctx, { x: 190, y: 640, w: 680, h: 0, points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], color: U, draw: 0, baseline: false });
+  panel(ctx, 150, 470, 760, 240, 'A DIVERSIFIED FUND — ABSORBS IT AS A SCAR', 'up');
+  if (fund > 0) {
+    // F-39: 48 cases, one of them the fraud — rows lifted 4px so the key fits under the field, 15px clear of the plate's foot
+    for (let i = 0; i < 48; i++) { const x = 190 + (i % 12) * 58, y = 526 + Math.floor(i / 12) * 40; ctx.fillStyle = i === 20 ? D : rgba(S, 0.8); ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); }
+    legendRow(ctx, 190, 688, [[rgba(S, 0.8), 'one case in the fund'], [D, 'the fraud — one of 48']], fund);
+  }
   panel(ctx, 980, 470, 760, 260, 'A SINGLE-CASE DIRECT INVESTOR — ABSORBS IT AS AN OBITUARY', 'down');
   if (single > 0) {
     ctx.save(); ctx.globalAlpha = single;
@@ -186,8 +212,9 @@ export function scarOrObituaryScene(g: SceneCtx): void {
     lineChart(ctx, { x: 1020, y: 600, w: 680, h: 100, points: [{ x: 0, y: 0.6 }, { x: 0.4, y: 0.5 }, { x: 0.6, y: 0.05 }, { x: 1, y: 0.02 }], color: D, fill: D, draw: single, baseline: false });
     ctx.restore();
   }
-  ['ADVERSE SELECTION', 'MORAL HAZARD', 'FRAUD'].forEach((f, i) => tagAt(ctx, f, 160 + i * 320, 760, si(g, 4), 'down', 22));
-  tagAt(ctx, 'SURVIVABLE IN A PORTFOLIO', 1200, 760, si(g, 4), 'up', 22);
+  // sweep fix: the chips sat at y=760 and rode the closing push into the caption-clearance band — 736 keeps their foot 34px clear at rest
+  ['ADVERSE SELECTION', 'MORAL HAZARD', 'FRAUD'].forEach((f, i) => tagAt(ctx, f, 160 + i * 320, 720, si(g, 4), 'down', 22));
+  tagAt(ctx, 'SURVIVABLE IN A PORTFOLIO', 1200, 720, si(g, 4), 'up', 22);
   src(g);
 }
 
@@ -214,6 +241,10 @@ export function twoWayDiligenceScene(g: SceneCtx): void {
   }
   const deck = si(g, 4);
   if (deck > 0) { ctx.save(); ctx.globalAlpha = deck; paper(ctx, 760, 180, 760, 70, { r: 4 }); setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInk; ctx.fillText('MOST PITCH DECKS POINT IT IN ONE', 790, 226); ctx.strokeStyle = D; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(770, 215); ctx.lineTo(1510, 230); ctx.stroke(); ctx.restore(); }
+  // U-04 contact verb: the floor under THE FUNDER (x 150–740, below y 460) is empty all beat. Rig 0.9 keeps the figure's
+  // band (x 359–526, y 479–713) 29px under the card and left of every chip; his fingertip lands `gap` short of the capital
+  // tank's left end, arriving on sentence 1 — the same cue that starts the tank draining.
+  presenterTapsAt(g, { target: { x: 556, y: 374 }, side: 'left', rig: 0.9, gap: 55, onWord: 2, alpha: si(g, 1) });
   src(g);
 }
 
@@ -226,15 +257,18 @@ export function stateMapScene(g: SceneCtx): void {
   const fl = T(t, 300);
   ctx.save(); ctx.globalAlpha = fl; ctx.translate(0, (1 - fl) * 30);
   paper(ctx, 150, 320, 820, 440, { r: 4 });
-  setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText('FLORIDA · LITIGATION INVESTMENT SAFEGUARDS AND TRANSPARENCY ACT', 180, 366);
-  setFont(ctx, 26, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(`§ ${s.cap ?? '69.105'}(2) · 2026-session filing — provisions described, not asserted as enacted`, 180, 396);
+  setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft;
+  wrapText(ctx, 'FLORIDA · LITIGATION INVESTMENT SAFEGUARDS AND TRANSPARENCY ACT', 740, 22, 600).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 180, 362 + li * 24));
+  setFont(ctx, 22, 500, MONO); ctx.fillStyle = PALETTE.paperInkSoft;
+  wrapText(ctx, `§ ${s.cap ?? '69.105'}(2) · 2026-session filing — provisions described, not asserted as enacted`, 740, 22, 500, MONO).slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 180, 414 + li * 26));
   const cap = si(g, 2);
-  if (cap > 0) { extrude(ctx, 'FUNDER  ≤  PLAINTIFF\'S NET', 560, 520, 56, { depth: 5, align: 'center', face: PALETTE.brassDeep, side: '#5A3F1E', alpha: cap }); note(ctx, 'total recovery cannot exceed the plaintiff\'s net recovery after attorney fees and costs', 180, 580, { alpha: cap, color: PALETTE.paperInk, size: 24, maxW: 760 }); }
+  if (cap > 0) { extrude(ctx, 'FUNDER  ≤  PLAINTIFF\'S NET', 560, 548, 56, { depth: 5, align: 'center', face: PALETTE.brassDeep, side: '#5A3F1E', alpha: cap }); note(ctx, 'total recovery cannot exceed the plaintiff\'s net recovery after attorney fees and costs', 180, 604, { alpha: cap, color: PALETTE.paperInk, size: 24, maxW: 760 }); }
   const no = si(g, 3);
-  if (no > 0) { ctx.fillStyle = rgba(PALETTE.paperInk, 0.08); ctx.fillRect(180, 620, 760, 60); setFont(ctx, 26, 700, FONT_UI); ctx.fillStyle = W; ctx.fillText('NO ASSIGNMENT · NO SECURITIZATION', 200, 660); ctx.strokeStyle = W; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(190, 650); ctx.lineTo(190 + 560 * no, 650); ctx.stroke(); }
+  if (no > 0) { ctx.fillStyle = rgba(PALETTE.paperInk, 0.08); ctx.fillRect(180, 650, 760, 60); setFont(ctx, 26, 700, FONT_UI); ctx.fillStyle = W; ctx.fillText('NO ASSIGNMENT · NO SECURITIZATION', 200, 690); ctx.strokeStyle = W; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(190, 680); ctx.lineTo(190 + 560 * no, 680); ctx.stroke(); }
   ctx.restore();
   const others: Array<[string, string, string]> = [['GEORGIA SB 69', 'registration', 'bars foreign-affiliated funders'], ['OHIO HB 105', 'registration', 'post-case disclosure'], ['N. CAROLINA HB 315', 'bans outcome-based', 'funding of lawsuit costs']];
-  others.forEach((o, i) => { const a = si(g, 4) * easeOutCubic(clamp01((g.sentenceOnsetT - i * 400) / 500)); if (a <= 0) return; const y = 320 + i * 130; ctx.save(); ctx.globalAlpha = a; ctx.translate((1 - a) * 40, 0); paper(ctx, 1030, y, 740, 110, { r: 4 }); setFont(ctx, 34, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk; ctx.fillText(o[0], 1060, y + 48); setFont(ctx, 24, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(`${o[1]} · ${o[2]}`, 1060, y + 86); ctx.restore(); });
+  // sweep fix: 740 wide rode the end-of-beat truck 15px past the right bound — 700 keeps the cards ≥ 25px inside it
+  others.forEach((o, i) => { const a = si(g, 4) * easeOutCubic(clamp01((g.sentenceOnsetT - i * 400) / 500)); if (a <= 0) return; const y = 320 + i * 130; ctx.save(); ctx.globalAlpha = a; ctx.translate((1 - a) * 40, 0); paper(ctx, 1030, y, 700, 110, { r: 4 }); setFont(ctx, 34, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.paperInk; ctx.fillText(o[0], 1060, y + 48); setFont(ctx, 24, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(`${o[1]} · ${o[2]}`, 1060, y + 86); ctx.restore(); });
   tagAt(ctx, 'HIGH-RISK, MODEST-RECOVERY CASES BECOME UNFUNDABLE', 1030, 740, si(g, 5), 'down', 22);
   tagAt(ctx, 'THE EXIT DOOR CLOSES — THE CONTRACT CANNOT BE SOLD', 1030, 180, si(g, 6), 'gold', 22);
   src(g, 0.7);
@@ -250,7 +284,9 @@ export function consolidationScene(g: SceneCtx): void {
   for (let i = 0; i < 60; i++) { const x = 200 + (i % 15) * 100, y = 340 + Math.floor(i / 15) * 90; const k = hash01(i * 3.7); const big = wave > 0 && k > 0.6; const alive = wave > 0 ? (k > 0.35 ? 1 : 1 - wave) : 1; if (alive <= 0) continue; ctx.fillStyle = big ? PALETTE.goldDisplay : rgba(S, 0.75 * alive); ctx.beginPath(); ctx.arc(x, y, big ? 14 + 10 * wave : 7, 0, Math.PI * 2); ctx.fill(); }
   // v2 contact verb: the hand arrives on "fewer, larger managers" and taps the consolidated dots
   presenterTapsAt(g, { target: { x: 1326, y: 512 }, side: 'right', rig: 1.45, gap: 170, onWord: 3, alpha: wave });
-  if (wave > 0) { ctx.fillStyle = rgba(D, 0.7 * wave); ctx.fillRect(200, 320, 1400 * wave, 6); setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = D; ctx.fillText('COMPLIANCE COST — FALLS HARDEST ON SMALL FUNDERS', 200, 308); }
+  if (wave > 0) { ctx.fillStyle = rgba(D, 0.7 * wave); ctx.fillRect(200, 320, 1400 * wave, 6); setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = D; ctx.fillText('COMPLIANCE COST — FALLS HARDEST ON SMALL FUNDERS', 200, 308); }
+  // F-39: the key to the field — keyed to the wave, because only once it lands do dots leave and others grow (ends x≈1420, clear of the presenter's band)
+  legendRow(ctx, 860, 308, [[rgba(S, 0.75), 'small funder'], [rgba(S, 0.3), 'leaves the field'], [PALETTE.goldDisplay, 'larger manager']], wave);
   const cut = si(g, 3);
   tagAt(ctx, 'A NARROWER FIELD OF MANAGERS — A COST TO YOU', 200, 660, cut, 'down', 22);
   tagAt(ctx, 'LEGITIMIZES THE ASSET CLASS — UNLOCKS LARGER INSTITUTIONAL POOLS', 200, 716, si(g, 4), 'up', 22);
@@ -263,13 +299,13 @@ export function countsScene(g: SceneCtx): void {
   room(g, { stage: true, tone: 'down' });
   presenter(g, { x: 420, rig: 1.9, gesture: 'cross', entrance: 'walk', seed: 2, halo: 0.7 });
   const n = Number(s.n ?? 1), notes = (s.notes as string[]) ?? [];
-  const x = 760, y = 150, w = 1010, h = 600;
+  const x = 760, y = 150, w = 960, h = 600;   // sweep fix: 1010 wide rode the chapter-5 hero truck 35px past the right bound on count 1/3/5
   const a = T(t, 100, 500);
   ctx.save(); ctx.globalAlpha = a; ctx.translate((1 - a) * 60, 0);
   paper(ctx, x, y, w, h, { r: 4, sheen: 1 });
   setFontTracked(ctx, 22, 600, 0.26); ctx.fillStyle = W; ctx.fillText('THE CASE AGAINST', x + 60, y + 62);
   extrude(ctx, ['I', 'II', 'III', 'IV', 'V'][n - 1] ?? 'I', x + w - 110, y + 110, 72, { depth: 5, align: 'center', face: PALETTE.brassDeep, side: '#5A3F1E' });
-  setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(`COUNT ${['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'][n - 1] ?? 'ONE'} OF FIVE`, x + 60, y + 104);
+  setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(`COUNT ${['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'][n - 1] ?? 'ONE'} OF FIVE`, x + 60, y + 104);
   setFont(ctx, 56, 700, FONT_DISPLAY);
   ctx.fillStyle = PALETTE.paperInk;
   const titleLines = wrapText(ctx, String(s.title ?? ''), w - 140, 56, 700, FONT_DISPLAY).slice(0, 2);
@@ -306,7 +342,7 @@ export function survivesScene(g: SceneCtx): void {
     setFont(ctx, 24, 500, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft; ctx.fillText(it[1], 640, y + 48);
     ctx.restore();
   });
-  tagAt(ctx, 'THE EDGE CAN BE EARNED — IT CANNOT BE BOUGHT OFF A PITCH DECK', 150, 180, si(g, 4), 'gold', 24);
+  tagAt(ctx, 'THE EDGE CAN BE EARNED — IT CANNOT BE BOUGHT OFF A PITCH DECK', 150, 236, si(g, 4), 'gold', 24);   // below the headline row
   src(g);
 }
 
@@ -334,7 +370,7 @@ export function narrowVerdictScene(g: SceneCtx): void {
   });
   const way = si(g, 5);
   if (way > 0) { ctx.save(); ctx.globalAlpha = way; ctx.translate(0, (1 - way) * 20); panel(ctx, 150, 700, 1620, 70, undefined); setFont(ctx, 30, 700, FONT_DISPLAY); ctx.fillStyle = PALETTE.ink; ctx.fillText('The only rational way in: an allocator with a verification protocol — not a believer with a wire transfer.', 180, 745); ctx.restore(); }
-  tagAt(ctx, 'SHORTER THAN YOU THINK', 1500, 180, si(g, 6), 'gold', 22);
+  tagAt(ctx, 'SHORTER THAN YOU THINK', 1800 - chipWidth(ctx, 'SHORTER THAN YOU THINK', { size: 22, iconDot: true }), 180, si(g, 6), 'gold', 22);
   src(g);
 }
 
@@ -345,7 +381,7 @@ export function protocolScene(g: SceneCtx): void {
   const step = Number(s.step ?? 1);
   title(g, 'The allocator\'s protocol', ['Refuse the stated IRR.', 'Underwrite the building.', 'Read the three clauses.'][step - 1] ?? 'The protocol.');
   if (s.doors) {
-    (['LP INTEREST · A DEDICATED FUND', 'A DIRECT CASE POSITION', 'THE NASCENT SECONDARY MARKET']).forEach((d, i) => { const a = T(t, 200 + i * 200); if (a <= 0) return; paper(ctx, 150 + i * 560, 250, 520, 64, { r: 4, alpha: a }); setFontTracked(ctx, 20, 600, 0.14); ctx.fillStyle = PALETTE.paperInk; ctx.fillText(d, 180 + i * 560, 290); });
+    (['LP INTEREST · A DEDICATED FUND', 'A DIRECT CASE POSITION', 'THE NASCENT SECONDARY MARKET']).forEach((d, i) => { const a = T(t, 200 + i * 200); if (a <= 0) return; paper(ctx, 150 + i * 560, 250, 520, 64, { r: 4, alpha: a }); setFontTracked(ctx, 22, 600, 0.14); ctx.fillStyle = PALETTE.paperInk; ctx.fillText(d, 180 + i * 560, 290); });
   }
   const rows: Record<number, Array<[string, string, string]>> = {
     1: [
@@ -371,7 +407,7 @@ export function protocolScene(g: SceneCtx): void {
   list.forEach((r, i) => {
     const a = easeOutCubic(clamp01((t - 600 - i * 800) / 600));
     if (a <= 0) return;
-    const y = 360 + i * 100;
+    const y = 360 + i * 94;
     ctx.save(); ctx.globalAlpha = a; ctx.translate((1 - a) * 40, 0);
     paper(ctx, 150, y, 1620, 84, { r: 4 });
     seal(ctx, 210, y + 42, 28, { glyph: r[2], color: PALETTE.brassDeep });
@@ -380,8 +416,8 @@ export function protocolScene(g: SceneCtx): void {
     ctx.restore();
     registerRect(`proto-${i}`, 150, y, 1620, 84);
   });
-  if (step === 1) tagAt(ctx, 'GROSS > 20% WITH DPI < 1.0× — THE TRACK RECORD IS STILL A HYPOTHESIS', 150, 780, si(g, 5), 'down', 22);
-  if (step === 3) tagAt(ctx, 'THE HIGHEST-SIGNAL STEP, AND THE CHEAPEST', 1300, 180, si(g, 4), 'gold', 22);
+  if (step === 1) tagAt(ctx, 'GROSS > 20% WITH DPI < 1.0× — THE TRACK RECORD IS STILL A HYPOTHESIS', 150, 734, si(g, 5), 'down', 22);   // clear of the caption's clearance band
+  if (step === 3) tagAt(ctx, 'THE HIGHEST-SIGNAL STEP, AND THE CHEAPEST', 1800 - chipWidth(ctx, 'THE HIGHEST-SIGNAL STEP, AND THE CHEAPEST', { size: 22, iconDot: true }), 180, si(g, 4), 'gold', 22);
   src(g, 0.8);
 }
 
@@ -395,7 +431,7 @@ export function twoRiskGridScene(g: SceneCtx): void {
   paper(ctx, x, y, w, h, { r: 4, sheen: 1 });
   setFontTracked(ctx, 22, 600, 0.26); ctx.fillStyle = PALETTE.paperInk;
   ctx.fillText('THE TWO-RISK GRID', x + 60, y + 58);
-  setFont(ctx, 20, 500, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft; ctx.textAlign = 'right';
+  setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft; ctx.textAlign = 'right';
   ctx.fillText('place any deal you have been offered · structure · number · walk-away', x + w - 60, y + 58); ctx.textAlign = 'left';
   // axes
   const gx = x + 310, gy = y + 100, gw = w - 370, gh = h - 160;
@@ -403,8 +439,8 @@ export function twoRiskGridScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.paperInk, 0.6);
   ctx.fillRect(gx, gy + gh / 2, gw * ax, 2); ctx.fillRect(gx + gw / 2, gy, 2, gh * ax);
   ctx.globalAlpha = ax;
-  setFontTracked(ctx, 18, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft;
-  ctx.fillText('POOLED ACROSS MANY CASES', gx, gy + gh / 2 + 9); ctx.textAlign = 'right'; ctx.fillText('RIDES ON A SINGLE VERDICT', gx + gw, gy + gh / 2 + 9); ctx.textAlign = 'left';
+  setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = PALETTE.paperInkSoft;
+  ctx.fillText('POOLED ACROSS MANY CASES', gx, gy - 12); ctx.textAlign = 'right'; ctx.fillText('RIDES ON A SINGLE VERDICT', gx + gw, gy - 12); ctx.textAlign = 'left';
   ctx.textAlign = 'right'; ctx.fillText('BOUNDED · a date certain', gx - 18, gy + 30); ctx.fillText('OPEN-ENDED · no date', gx - 18, gy + gh - 4); ctx.textAlign = 'left';
   ctx.globalAlpha = 1;
   // the quadrants
@@ -424,13 +460,13 @@ export function twoRiskGridScene(g: SceneCtx): void {
     ctx.fillStyle = lit > 0 ? rgba(q[4] === 'up' ? U : q[4] === 'down' ? D : q[4] === 'neutral' ? S : PALETTE.brassDeep, 0.1 * lit + 0.03) : rgba(PALETTE.paperInk, 0.03);
     ctx.fillRect(qx, qy, qw, qh);
     ctx.strokeStyle = rgba(PALETTE.brassDeep, 0.5); ctx.lineWidth = 2; ctx.strokeRect(qx, qy, qw, qh);
-    setFontTracked(ctx, 21, 600, 0.16); ctx.fillStyle = q[4] === 'up' ? '#2E7D6B' : q[4] === 'down' ? W : q[4] === 'neutral' ? '#2D5F79' : PALETTE.brassDeep; ctx.fillText(q[0], qx + 20, qy + 30);
-    setFont(ctx, 21, 500, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft;
-    wrapText(ctx, q[1], qw - 40, 21, 500).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, qx + 20, qy + 56 + i * 24));
-    setFont(ctx, 21, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInk;
-    wrapText(ctx, q[2], qw - 40, 21, 600).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, qx + 20, qy + 108 + i * 25));
-    setFont(ctx, 21, 600, FONT_UI); ctx.fillStyle = W;
-    wrapText(ctx, q[3], qw - 40, 21, 600).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, qx + 20, qy + 166 + i * 25));
+    setFontTracked(ctx, 22, 600, 0.16); ctx.fillStyle = q[4] === 'up' ? '#2E7D6B' : q[4] === 'down' ? W : q[4] === 'neutral' ? '#2D5F79' : PALETTE.brassDeep; ctx.fillText(q[0], qx + 20, qy + 30);
+    setFont(ctx, 22, 500, FONT_UI); ctx.fillStyle = PALETTE.paperInkSoft;
+    wrapText(ctx, q[1], qw - 40, 22, 500).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, qx + 20, qy + 56 + i * 24));
+    setFont(ctx, 22, 600, FONT_UI); ctx.fillStyle = PALETTE.paperInk;
+    wrapText(ctx, q[2], qw - 40, 22, 600).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, qx + 20, qy + 108 + i * 25));
+    setFont(ctx, 22, 600, FONT_UI); ctx.fillStyle = W;
+    wrapText(ctx, q[3], qw - 40, 22, 600).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, qx + 20, qy + 166 + i * 25));
     if (lit > 0) { ctx.globalAlpha = base * lit; ctx.fillStyle = q[4] === 'up' ? U : q[4] === 'down' ? D : q[4] === 'neutral' ? S : PALETTE.brass; ctx.fillRect(qx, qy, qw, 6); }
     ctx.restore();
     registerRect(`quad-${q[5]}`, qx, qy, qw, qh);
@@ -438,8 +474,8 @@ export function twoRiskGridScene(g: SceneCtx): void {
   // the save trigger — positioned, never commanded
   const hold = s.hold ? T(t, 300) : 0;
   if (hold > 0) {
-    seal(ctx, x + w - 120, y + h - 90, 52 * hold, { glyph: '§' });
-    setFontTracked(ctx, 20, 600, 0.2); ctx.fillStyle = PALETTE.brassDeep; ctx.globalAlpha = hold; ctx.fillText('PRINTABLE · ONE PAGE · IN THE DESCRIPTION', x + 60, y + h - 36);
+    seal(ctx, x + w - 64, y + h + 8, 52 * hold, { glyph: '§' });
+    setFontTracked(ctx, 22, 600, 0.2); ctx.fillStyle = PALETTE.brassDeep; ctx.globalAlpha = hold; ctx.fillText('PRINTABLE · ONE PAGE · IN THE DESCRIPTION', x + 60, y + h - 36);
     paperSheen(ctx, x, y, w, h, t, 600, 1000, 0.3);
   }
   ctx.restore();

@@ -835,6 +835,13 @@ def project(pworld):
 
 meta = {'fps': FPS, 'w': RES[0], 'h': RES[1], 'figH': FIG_H_IN_FRAME, 'feetY': FEET_Y_IN_FRAME,
         'loops': {}}
+# F-55: merge, never clobber — a run that renders one loop keeps every other loop's anchors
+_meta_path = os.path.join(OUT_ROOT, 'meta.json')
+if os.path.exists(_meta_path):
+    try:
+        with open(_meta_path) as _fh: _prev = json.load(_fh)
+        if isinstance(_prev.get('loops'), dict): meta['loops'].update(_prev['loops'])
+    except Exception as _e: print('meta merge skipped:', _e)
 order = [n for n in ['probe', 'walk', 'present', 'point', 'think', 'wave', 'read', 'palms', 'crossarms', 'shock', 'reach'] if (not ONLY or n in ONLY.split(','))]
 t0 = time.time()
 for name in order:

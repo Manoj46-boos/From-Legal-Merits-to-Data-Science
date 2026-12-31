@@ -3,6 +3,7 @@
 kaggle_render.py — the whole pipeline on a free Kaggle session, then upload to Hugging Face.
 
     python kaggle_render.py loops     # 1. Blender 4.5 LTS → the v2 presenter loop library (GPU: Cycles CUDA)
+    python kaggle_render.py room      # 1b. Blender → one true-perspective room plate per chapter tone (public/room/<tone>.png)
     python kaggle_render.py film      # 2. node-canvas + ffmpeg → the 37-min film, in resumable chunks, concatenated
     python kaggle_render.py upload    # 3. film.mp4 → a Hugging Face dataset repo (token from the HF_TOKEN env var — never in code)
     python kaggle_render.py all       # 1 → 2 → 3
@@ -55,6 +56,25 @@ def step_loops(samples: int = 32):
     print(f'[loops] {len(meta["loops"])} loops, {n} frames, fps {meta["fps"]}', flush=True)
     if n < 400: die('loop library looks incomplete', 're-run step_loops; check the Blender log above')
 
+def step_room(samples: int = 32):
+    """One still per chapter tone: the 3D set every scene is composited over (U-05)."""
+    bl = WORK / f'blender-{BLENDER_VER}-linux-x64' / 'blender'
+    if not bl.exists(): bl = shutil.which('blender')
+    if not bl:
+        die('blender not found', 'run step_loops first (it installs Blender 4.5), or install Blender and re-run')
+    out = REPO / 'public' / 'room'
+    out.mkdir(parents=True, exist_ok=True)
+    for tone in ('gold', 'up', 'down', 'neutral'):
+        still = out / f'{tone}.png'
+        if still.exists():
+            print(f'[room] {tone} already rendered — skipping', flush=True); continue
+        run([bl, '-b', '--factory-startup', '--python', REPO / 'scripts/loops3d/room_plate.py', '--',
+             '--tone', tone, '--move', 'hold', '--frames', '1', '--samples', str(samples), '--out', out])
+        src = out / f'{tone}-hold' / 'f0001.png'
+        if not src.exists(): die(f'room plate for {tone} missing', 'check the Blender log above')
+        shutil.move(str(src), still)
+        print(f'[room] {still}', flush=True)
+
 def step_film():
     if not shutil.which('node'): run(['apt-get', 'install', '-y', 'nodejs', 'npm'])
     if not (REPO / 'node_modules' / 'canvas').exists():
@@ -69,9 +89,9 @@ def step_film():
     t0 = 0.0
     while t0 < total:
         t1 = min(total, t0 + CHUNK_SECONDS); part = OUT / f'part-{int(t0):06d}.mp4'
-        if not part.exists():   # resumable: finished chunks are skipped
+        if not (part.exists() and (part.with_suffix('.done')).exists()):   # resumable: only chunks that finished are skipped
             run(['node', 'tools/render.mjs', '--use-voice', '--from', f'{t0:.3f}', '--to', f'{t1:.3f}', '--out', str(part),
-                 '--preset', 'medium', '--crf', '18'], cwd=REPO)
+                 '--preset', 'medium', '--crf', '18'], cwd=REPO, env={**os.environ, 'RENDER_PART_DONE': str(part.with_suffix('.done'))})
         parts.append(part); t0 = t1
     lst = OUT / 'parts.txt'; lst.write_text(''.join(f"file '{p}'\n" for p in parts))
     run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', '-movflags', '+faststart', FILM])
@@ -96,6 +116,7 @@ if __name__ == '__main__':
         if not (REPO / 'package.json').exists(): die(f'repo not found at {REPO}', 'clone it, or set REPO_DIR')
     t = time.time()
     if what in ('loops', 'all'): step_loops(int(os.environ.get('LOOP_SAMPLES', '32')))
+    if what in ('room', 'all'): step_room(int(os.environ.get('ROOM_SAMPLES', '32')))
     if what in ('film', 'all'): step_film()
     if what in ('upload', 'all'): step_upload()
     print(f'[done] {what} in {(time.time() - t) / 60:.1f} min', flush=True)

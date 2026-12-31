@@ -14,6 +14,49 @@ export interface CaptionWord { t: number; d: number; w: string }
 export interface CaptionLine { start: number; end: number; words: CaptionWord[] }
 export interface CaptionStyle { mode: 'karaoke' | 'simple' | 'off'; baseY?: number; maxRows?: number; maxWords?: number; dedup?: boolean }
 
+// ── F-50: the caption-vs-headline dedup is BINARY ───────────────────────────
+// The pill either shows at full alpha or stands down entirely. The only partial alpha it may
+// ever carry is the ≤ DEDUP_FADE_MS cross-fade at a decision change — never a dissolve that is
+// held for the life of a window (the F-50 defect: an overlap ratio in the 0.6–0.98 band parked
+// the pill at 25–100 % alpha for as long as the window lasted, 3–5 s on several beats).
+// The decision is replayed from the line's own word timings on every frame (no cross-frame
+// state, so scrubbing is frame-exact): the caption window only moves at word onsets, so each
+// spoken-word cursor is one epoch with a single overlap ratio.
+const DEDUP_HIDE_ABOVE = 0.6;    // more than this share of the window already on screen = a duplicate (the design system's DEDUP_THRESHOLD)
+const DEDUP_FADE_MS = 300;       // the cross-fade at a flip — the review's ceiling for any partial alpha
+const DEDUP_MIN_HOLD_MS = 600;   // a state the window would hold for less than this is a blip, not a decision
+
+/** 1 = the pill shows, 0 = it stands down, in between only inside the 300 ms cross-fade at a flip. */
+function dedupAlpha(line: CaptionLine, lastSpoken: number, layoutFor: (ls: number) => CaptionWord[][], tMs: number): number {
+  const words = line.words;
+  const ratios: number[] = [];
+  const wants = (ls: number): boolean => {
+    const i = ls + 1;
+    if (ratios[i] === undefined) {
+      const ws = layoutFor(ls).flat();
+      ratios[i] = ws.length ? headlineOverlapRatio(ws.map((wd) => wd.w)) : 0;
+    }
+    return ratios[i] > DEDUP_HIDE_ABOVE;
+  };
+  const startAt = (ls: number): number => (ls < 0 ? line.start : words[ls].t);
+  const endAt = (ls: number): number => (ls + 1 < words.length ? words[ls + 1].t : line.end + 260);
+  let hidden = wants(-1), flipAt = -Infinity;
+  for (let ls = 0; ls <= lastSpoken; ls++) {
+    const want = wants(ls);
+    if (want === hidden) continue;
+    // the candidate state has to hold: it is confirmed at the epoch where its planned span
+    // reaches the minimum (a one-word dip back and forth is smoothed away, never shown)
+    let hold = 0, k = ls;
+    for (; k <= lastSpoken && wants(k) === want; k++) { hold += endAt(k) - startAt(k); if (hold >= DEDUP_MIN_HOLD_MS) break; }
+    if (hold < DEDUP_MIN_HOLD_MS) continue;
+    hidden = want; flipAt = startAt(k);
+  }
+  // a change inside the line's first fade window is the line's opening state, not a transition
+  if (flipAt < line.start + DEDUP_FADE_MS) flipAt = -Infinity;
+  const e = easeInOutSine(clamp01((tMs - flipAt) / DEDUP_FADE_MS));
+  return hidden ? 1 - e : e;
+}
+
 export function drawCaptions(ctx: CanvasRenderingContext2D, W: number, H: number, tMs: number, lines: CaptionLine[], style: CaptionStyle): void {
   if (style.mode === 'off' || !lines.length) return;
   let active: CaptionLine | null = null, prev: CaptionLine | null = null;
@@ -41,45 +84,47 @@ export function drawCaptions(ctx: CanvasRenderingContext2D, W: number, H: number
     const spaceW = ctx.measureText(' ').width;
     let lastSpoken = -1;
     for (let i = 0; i < words.length; i++) if (tMs >= words[i].t) lastSpoken = i;
-    let winStart = words.length <= maxWords ? 0 : Math.max(0, Math.min(lastSpoken - 2, words.length - maxWords));
-    let winEnd = Math.min(words.length, winStart + maxWords);
-    if (lastSpoken >= 0 && winEnd <= lastSpoken) { winStart = Math.max(0, lastSpoken - 1); winEnd = Math.min(words.length, winStart + maxWords); }
     const measure = (ws: CaptionWord[]): number => ws.reduce((n, wd) => n + ctx.measureText(wd.w).width + spaceW, 0) - (ws.length ? spaceW : 0);
-    let rows: CaptionWord[][] = [];
-    let winWords = words.slice(winStart, winEnd);
-    if (maxRows === 1) {
-      while (winWords.length && measure(winWords) > maxW && winWords.length > Math.min(3, lastSpoken - winStart + 1)) winWords = winWords.slice(0, -1);
-      if (winWords.length) rows = [winWords];
-    } else {
-      const total = measure(winWords);
-      if (total <= maxW) rows = [winWords];
-      else {
-        const breaks: number[] = [];
-        winWords.forEach((wd, i) => { if (i < winWords.length - 1 && /[,;:.!?—–”)%]$/.test(wd.w)) breaks.push(i + 1); });
-        let best = -1, bestScore = Infinity;
-        for (const b of breaks) {
-          const w1 = measure(winWords.slice(0, b)), w2 = total - w1 - spaceW;
-          if (w1 <= maxW && w2 <= maxW) { const score = Math.abs(w1 - total / 2); if (score < bestScore) { bestScore = score; best = b; } }
-        }
-        if (best > 0) rows = [winWords.slice(0, best), winWords.slice(best)];
-        else {
-          const r0: CaptionWord[] = [], r1: CaptionWord[] = [];
-          let cur = 0;
-          for (const wd of winWords) {
-            const ww = ctx.measureText(wd.w).width;
-            if ((cur === 0 ? measure(r0) : measure(r1)) + ww > maxW && (cur === 0 ? r0.length : r1.length) > 0) { if (cur === 1) break; cur = 1; }
-            (cur === 0 ? r0 : r1).push(wd);
-          }
-          rows = [r0, r1].filter((r) => r.length);
-        }
+    /** The caption window for a given spoken-word cursor. A pure function of the word timings
+     *  (the window only moves at word onsets), so the dedup below can replay the line's earlier
+     *  windows without any cross-frame state. */
+    const layoutFor = (ls: number): CaptionWord[][] => {
+      let winStart = words.length <= maxWords ? 0 : Math.max(0, Math.min(ls - 2, words.length - maxWords));
+      let winEnd = Math.min(words.length, winStart + maxWords);
+      if (ls >= 0 && winEnd <= ls) { winStart = Math.max(0, ls - 1); winEnd = Math.min(words.length, winStart + maxWords); }
+      let winWords = words.slice(winStart, winEnd);
+      const rows: CaptionWord[][] = [];
+      if (maxRows === 1) {
+        while (winWords.length && measure(winWords) > maxW && winWords.length > Math.min(3, ls - winStart + 1)) winWords = winWords.slice(0, -1);
+        if (winWords.length) rows.push(winWords);
+        return rows;
       }
-    }
+      const total = measure(winWords);
+      if (total <= maxW) { rows.push(winWords); return rows; }
+      const breaks: number[] = [];
+      winWords.forEach((wd, i) => { if (i < winWords.length - 1 && /[,;:.!?—–”)%]$/.test(wd.w)) breaks.push(i + 1); });
+      let best = -1, bestScore = Infinity;
+      for (const b of breaks) {
+        const w1 = measure(winWords.slice(0, b)), w2 = total - w1 - spaceW;
+        if (w1 <= maxW && w2 <= maxW) { const score = Math.abs(w1 - total / 2); if (score < bestScore) { bestScore = score; best = b; } }
+      }
+      if (best > 0) { rows.push(winWords.slice(0, best), winWords.slice(best)); return rows; }
+      const r0: CaptionWord[] = [], r1: CaptionWord[] = [];
+      let cur = 0;
+      for (const wd of winWords) {
+        const ww = ctx.measureText(wd.w).width;
+        if ((cur === 0 ? measure(r0) : measure(r1)) + ww > maxW && (cur === 0 ? r0.length : r1.length) > 0) { if (cur === 1) break; cur = 1; }
+        (cur === 0 ? r0 : r1).push(wd);
+      }
+      for (const r of [r0, r1]) if (r.length) rows.push(r);
+      return rows;
+    };
+    const rows = layoutFor(lastSpoken);
     if (!rows.length) return;
     let dedupFade = 1;
     if (primary && style.dedup) {
-      const ratio = headlineOverlapRatio(rows.flat().map((wd) => wd.w));
-      if (ratio >= 0.98) return;
-      if (ratio > 0.6) dedupFade = Math.max(0, 1 - (ratio - 0.6) / 0.38);
+      dedupFade = dedupAlpha(line, lastSpoken, layoutFor, tMs);
+      if (dedupFade <= 0) return;   // a duplicate of the on-screen headline: the pill stands down entirely
     }
     const rowH = fontSize + 22;
     const totalH = rows.length * rowH + 24;

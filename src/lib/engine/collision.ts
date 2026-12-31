@@ -52,7 +52,7 @@ export interface CollisionViolation {
    *  v10.1 (panel 11 re-review): 'host' — a side-host body envelope plating
    *  scene content (statCards host over the 12.4% card, aiDatacenter host
    *  in the scrolling rack field). */
-  kind: 'pill' | 'fixed' | 'edge' | 'text' | 'host' | 'cardPad' | 'hand' | 'captionClearance' | 'contrast' | 'overflow' | 'plateText' | 'hostText';
+  kind: 'pill' | 'fixed' | 'edge' | 'text' | 'host' | 'cardPad' | 'hand' | 'captionClearance' | 'contrast' | 'overflow' | 'plateText' | 'hostText' | 'truncated' | 'textOutsidePlate';
 }
 
 /** PHASE-0 (panel report §7-D6): the ONE bottom-padding floor for text that
@@ -112,6 +112,10 @@ interface State {
    *  longer rely on a static ±20px envelope. Null = envelope mode (Shorts,
    *  probes). */
   camera: { dx: number; dy: number; scale: number } | null;
+  /** v2: flag fillText strings ending in '…' (a truncation shipped to screen) */
+  truncateCheck: boolean;
+  /** v2: the director's outer camera matrix for this frame — text capture strips it so boxes are in design space like every manual registration */
+  outerMatrix: DOMMatrix | null;
 }
 
 /** Global guard state. The harness flips `enabled` before rendering. */
@@ -126,10 +130,16 @@ export const collisionGuard: State = {
   violations: [],
   camera: null,
   contactIds: new Set<string>(),
+  truncateCheck: true,
+  outerMatrix: null,
 };
 
 /** Reset per-frame state. Call at the top of drawFrame when enabled. */
+/** Every paper laid this frame, recorded whether or not the guard is on: the director's recurring light sweep reads it. */
+export const framePapers: Array<{ x: number; y: number; w: number; h: number; soft: boolean }> = [];
+
 export function resetGuard(frame: string): void {
+  framePapers.length = 0;
   if (!collisionGuard.enabled) return;
   collisionGuard.frame = frame;
   collisionGuard.content = [];
@@ -183,6 +193,7 @@ export function registerRect(
   opts: { edge?: boolean; walkGrace?: boolean } = {}
 ): void {
   const g = collisionGuard;
+  if ((id.startsWith('paper@') || id.startsWith('panel@') || id.startsWith('card@')) && w > 0 && h > 0) framePapers.push({ x, y, w, h, soft: !id.startsWith('paper@') });
   if (!g.enabled || w <= 0 || h <= 0) return;
   // Ignore degenerate far-offscreen rects (camera bleed fills etc.)
   if (x > 1920 || y > 1080 || x + w < 0 || y + h < 0) return;
@@ -592,6 +603,7 @@ export function collectViolations(): CollisionViolation[] {
       }
     }
   }
+  for (const v of textOutsidePlateViolations()) out.push(v);
   g.violations = out;
 
   // ── v10.1 (panel 11 re-review): SIDE-HOST vs CONTENT. The statCards host
@@ -956,5 +968,68 @@ export function collectViolations(): CollisionViolation[] {
     }
   }
 
+  return out;
+}
+
+
+// ── v2 (review F-52/F-53, owner bugs B-01/B-03): AUTOMATIC TEXT CAPTURE ──────────────
+// Every fillText on the guarded context registers its measured box as reading text, so the
+// text-vs-text, plate-covers-text and frame-edge passes finally see chips, stamps, chart labels,
+// free notes — not only the rects scenes remembered to register. Decorative draws (extruded
+// numerals, the § wipe) set ctx.__suppressText around themselves.
+export function installTextCapture(ctx: CanvasRenderingContext2D): void {
+  const g = collisionGuard;
+  const w = ctx as CanvasRenderingContext2D & { __filled?: number; __suppressText?: boolean };
+  if ((w as unknown as { __textCapture?: boolean }).__textCapture) return;
+  (w as unknown as { __textCapture?: boolean }).__textCapture = true;
+  const orig = ctx.fillText.bind(ctx);
+  ctx.fillText = (text: string, x: number, y: number, maxW?: number): void => {
+    orig(text, x, y, maxW);
+    if (!g.enabled || w.__suppressText || text == null) return;
+    if ((ctx.globalAlpha ?? 1) < 0.5) return;                         // still fading in — not yet on screen
+    const str = String(text); if (!str.trim()) return;
+    let m = ctx.getTransform();
+    if (g.outerMatrix) { try { m = g.outerMatrix.inverse().multiply(m); } catch { /* singular — keep screen space */ } }
+    const full = ctx.measureText(str).width; const tw = maxW ? Math.min(full, maxW) : full;
+    const size = Number(/(\d+(?:\.\d+)?)px/.exec(ctx.font)?.[1]) || 24;   // never parseFloat: "600 22px" would read the weight
+    const align = ctx.textAlign === 'center' ? 0.5 : ctx.textAlign === 'right' ? 1 : 0;
+    const x0 = x - full * align, y0 = y - size * 0.82, x1 = x0 + tw, y1 = y + size * 0.22;
+    const px = [x0, x1, x0, x1], py = [y0, y0, y1, y1];
+    let ax0 = Infinity, ay0 = Infinity, ax1 = -Infinity, ay1 = -Infinity;
+    for (let i = 0; i < 4; i++) { const sx = m.a * px[i] + m.c * py[i] + m.e, sy = m.b * px[i] + m.d * py[i] + m.f; ax0 = Math.min(ax0, sx); ax1 = Math.max(ax1, sx); ay0 = Math.min(ay0, sy); ay1 = Math.max(ay1, sy); }
+    const bw = ax1 - ax0, bh = ay1 - ay0;
+    // the same glyphs already registered by hand (a '✓' numeral, a '§' ornament) are one text, not two
+    const dup = g.texts.some((r) => Math.abs(r.x + r.w / 2 - (ax0 + bw / 2)) <= 4 && Math.abs(r.y + r.h / 2 - (ay0 + bh / 2)) <= 4 && Math.abs(r.w - bw) <= 6 && Math.abs(r.h - bh) <= 6);
+    if (dup) return;
+    w.__filled = (w.__filled || 0) + 1;
+    registerText(`txt:${str.slice(0, 18)}`, ax0, ay0, ax1 - ax0, ay1 - ay0, false, true);
+    if (g.truncateCheck && /\u2026$/.test(str)) g.violations.push({ frame: g.frame, id: `txt:${str.slice(0, 18)}`, rect: { x: ax0, y: ay0, w: ax1 - ax0, h: ay1 - ay0 }, pill: { x: ax0, y: ay0, w: ax1 - ax0, h: ay1 - ay0 }, depth: 1, kind: 'truncated' } as CollisionViolation);
+  };
+}
+
+const PLATE_PREFIX = /^(paper@|card@|panel@|node:|chip:|statement-sheet|judgment-sheet|bill-page|counts-sheet|hook-card|quad-|door-|three-|q[01]$|proto-|filing-|clause-|prov-|host-headline|gauge-label|hook-amount)/;
+/** A reading text that cuts across a plate's edge (partly on, partly off) is a shipped defect. */
+/** Draw chrome (captions, watermark) without text capture: those are the guard's own obstacles, not content. */
+export function withoutTextCapture<T>(ctx: CanvasRenderingContext2D, fn: () => T): T {
+  const w = ctx as CanvasRenderingContext2D & { __suppressText?: boolean };
+  const prev = w.__suppressText; w.__suppressText = true;
+  try { return fn(); } finally { w.__suppressText = prev; }
+}
+
+export function textOutsidePlateViolations(): CollisionViolation[] {
+  const g = collisionGuard; const out: CollisionViolation[] = [];
+  const plates = g.content.filter((r) => r.cls === 'content' && !r.text && r.w >= 60 && r.h >= 30 && PLATE_PREFIX.test(r.id));
+  const contains = (A: GuardRect, B: GuardRect, eps = 2): boolean => A.x - eps <= B.x && A.y - eps <= B.y && A.x + A.w + eps >= B.x + B.w && A.y + A.h + eps >= B.y + B.h;
+  for (const t of g.texts) {
+    if ((t as { contrastOnly?: boolean }).contrastOnly || t.screen || t.id.startsWith('source:')) continue;
+    for (const p of plates) {
+      const ox = Math.min(t.x + t.w, p.x + p.w) - Math.max(t.x, p.x), oy = Math.min(t.y + t.h, p.y + p.h) - Math.max(t.y, p.y);
+      if (ox <= 6 || oy <= 6) continue;                        // not touching, or a graze
+      if (contains(p, t)) continue;                             // fully on its plate — fine
+      if (plates.some((q) => q !== p && contains(q, t))) continue;   // on a nested plate — fine
+      out.push({ frame: g.frame, id: t.id, rect: { x: t.x, y: t.y, w: t.w, h: t.h }, pill: { x: p.x, y: p.y, w: p.w, h: p.h }, depth: Math.round(Math.min(ox, oy)), kind: 'textOutsidePlate' } as CollisionViolation);
+      break;
+    }
+  }
   return out;
 }

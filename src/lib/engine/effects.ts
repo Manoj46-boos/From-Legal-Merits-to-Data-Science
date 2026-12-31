@@ -69,9 +69,9 @@ export function lightRays(ctx: CanvasRenderingContext2D, W: number, H: number, t
   ctx.globalCompositeOperation = 'screen';
   for (let i = 0; i < 4; i++) {
     const ph = i * 1.7;
-    const wob = Math.sin(t / 4200 + ph) * 0.08;
+    const wob = Math.sin(t / 1400 + ph) * 0.08;      // 9 s shimmer
     const spread = 0.1 + i * 0.075 + wob * 0.4;
-    const a = (0.028 + 0.014 * Math.sin(t / 5200 + ph)) * intensity * (1 - i * 0.14);
+    const a = (0.028 + 0.02 * Math.sin(t / 800 + ph)) * intensity * (1 - i * 0.14);   // 5 s shimmer
     const g = ctx.createLinearGradient(ox, 0, ox + W * angle, H);
     g.addColorStop(0, rgba(PALETTE.lamp, a * warm));
     g.addColorStop(0.5, rgba(PALETTE.lamp, a * 0.5 * warm));
@@ -190,9 +190,13 @@ export function slamSmear(ctx: CanvasRenderingContext2D, draw: () => void, age: 
 }
 
 // ── materials ────────────────────────────────────────────────────────────────
+/** F-33: the extrusions share one vanishing point — every side face is the glyphs scaled about
+ *  it, so the side edges are rays through this point instead of parallel offsets. */
+const EXTRUDE_VP = { x: 960, y: 300 };
 /** Extruded display text: a 3D block of brass with a lit face. */
 export function extrude(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, opts: { depth?: number; face?: string; side?: string; family?: string; weight?: 600 | 700; align?: CanvasTextAlign; alpha?: number; tilt?: number } = {}): void {
   const { depth = 10, face = PALETTE.goldDisplay, side = PALETTE.brassDeep, family = FONT_DISPLAY, weight = 700, align = 'center', alpha = 1, tilt = 0.45 } = opts;
+  (ctx as unknown as { __suppressText?: boolean }).__suppressText = true;   // one numeral, drawn N times — register once
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.textAlign = align;
@@ -201,10 +205,20 @@ export function extrude(ctx: CanvasRenderingContext2D, text: string, x: number, 
     const k = i / depth;
     ctx.fillStyle = side;
     ctx.globalAlpha = alpha * (0.55 + 0.45 * (1 - k));
-    ctx.fillText(text, x - i * tilt, y - i * 0.75);
+    // F-33: depth step i is the glyphs scaled about the vanishing point by (1 + 0.006 × i), on top
+    // of the old offset — the far edge of every stroke runs along a ray from the vanishing point,
+    // so the side faces converge instead of reading as a flat copy-shifted shadow
+    ctx.save();
+    ctx.translate(EXTRUDE_VP.x - i * tilt, EXTRUDE_VP.y - i * 0.75);
+    const s = 1 + 0.006 * i;
+    ctx.scale(s, s);
+    ctx.translate(-EXTRUDE_VP.x, -EXTRUDE_VP.y);
+    ctx.fillText(text, x, y);
+    ctx.restore();
   }
   ctx.globalAlpha = alpha;
   ctx.fillStyle = face;
+  (ctx as unknown as { __suppressText?: boolean }).__suppressText = false;
   ctx.fillText(text, x, y);
   ctx.textAlign = 'left';
   ctx.restore();
@@ -288,7 +302,9 @@ export function sectionWipe(ctx: CanvasRenderingContext2D, W: number, H: number,
   setFont(ctx, 1400, 700, FONT_DISPLAY);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.16);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  (ctx as unknown as { __suppressText?: boolean }).__suppressText = true;   // decorative
   ctx.fillText('§', -300 + p * (W + 600), H * 0.52);
+  (ctx as unknown as { __suppressText?: boolean }).__suppressText = false;
   ctx.globalAlpha = alpha * 0.5 * Math.sin(p * Math.PI);
   ctx.fillStyle = rgba(PALETTE.bgTop, 0.6);
   ctx.fillRect(0, 0, W, H);
@@ -303,24 +319,24 @@ export function pageTurn(ctx: CanvasRenderingContext2D, W: number, H: number, t:
   ctx.save();
   ctx.translate(x, 0);
   ctx.rotate(dir * 0.012);
-  paper(ctx, 0, -40, W * 0.5, H + 80, { shadow: true });
+  paper(ctx, 0, -40, W * 0.5, H + 80, { shadow: true, register: false });
   ctx.restore();
 }
 export function kWipe(ctx: CanvasRenderingContext2D, W: number, H: number, t: number, dur = 620): void { sectionWipe(ctx, W, H, t, dur); }
 
 // ── dust in the lamp light ──────────────────────────────────────────────────
-const motes = Array.from({ length: 46 }, (_, i) => ({
-  x: hash01(i * 1.37 + 0.2), y: hash01(i * 2.11 + 0.7), r: 1.2 + hash01(i * 3.3) * 2.4, sp: 0.3 + hash01(i * 5.7) * 0.7, ph: hash01(i * 9.1) * 6.28,
+const motes = Array.from({ length: 72 }, (_, i) => ({
+  x: hash01(i * 1.37 + 0.2), y: hash01(i * 2.11 + 0.7), r: 1.6 + hash01(i * 3.3) * 3.2, sp: 0.4 + hash01(i * 5.7) * 0.9, ph: hash01(i * 9.1) * 6.28,
 }));
 export function dustMotes(ctx: CanvasRenderingContext2D, W: number, H: number, t: number, x0 = 0.2, x1 = 0.62, alpha = 0.5): void {
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   for (const m of motes) {
-    const yy = ((m.y + t * 0.000012 * m.sp) % 1);
-    const xx = m.x + Math.sin(t / 3000 + m.ph) * 0.012;
+    const yy = ((m.y + t * 0.000018 * m.sp) % 1);
+    const xx = m.x + Math.sin(t / 1300 + m.ph) * 0.012;
     const x = W * (x0 + (x1 - x0) * xx), y = H * yy;
     const fade = Math.sin(yy * Math.PI);
-    ctx.globalAlpha = alpha * 0.5 * fade * (0.5 + 0.5 * Math.sin(t / 1400 + m.ph));
+    ctx.globalAlpha = alpha * 0.5 * fade * (0.5 + 0.5 * Math.sin(t / 477 + m.ph));   // 3 s twinkle
     ctx.fillStyle = PALETTE.lamp;
     ctx.beginPath(); ctx.arc(x, y, m.r, 0, Math.PI * 2); ctx.fill();
   }

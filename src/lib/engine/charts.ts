@@ -3,9 +3,9 @@
  * composes these: draw-on line charts, bars, gauges, parchment stat cards,
  * the headline block (kicker + serif title + brass rule), source tags.
  */
-import { PALETTE, rgba, roundRect, setFont, setFontTracked, FONT_DISPLAY, FONT_UI, FONT_MONO, paper, chip, rule, TYPE_FLOOR } from './theme';
+import { PALETTE, rgba, roundRect, setFont, setFontTracked, FONT_DISPLAY, FONT_UI, FONT_MONO, paper, chip, rule, TYPE_FLOOR, frameClock } from './theme';
 import { clamp01, easeOutCubic, easeInOutSine, easeOutQuad, hash01 } from './easing';
-import { registerRect, registerText } from './collision';
+import { registerRect } from './collision';
 import { dustMotes } from './effects';
 
 export const chartDebug: Record<string, unknown> = {};
@@ -34,7 +34,6 @@ export function paragraph(ctx: CanvasRenderingContext2D, text: string, x: number
   ctx.fillStyle = color;
   setFont(ctx, size, weight, family);
   lines.forEach((ln, i) => ctx.fillText(ln, x, y + i * lh));
-  registerText(`para:${text.slice(0, 16)}`, x, y - size, maxW, lines.length * lh);
   return y + lines.length * lh;
 }
 
@@ -65,7 +64,6 @@ export function headline(ctx: CanvasRenderingContext2D, x: number, y: number, ki
   const top = yy;
   yy += lines.length * lh + 10;
   rule(ctx, align === 'center' ? x - 120 : x, yy, 240, opts.ruleColor ?? PALETTE.brass, 3, grow);
-  registerText(`headline:${lines.join(' ').slice(0, 24)}`, align === 'center' ? x - widest / 2 : x, top, Math.min(maxW, widest), lines.length * lh + 8);
   ctx.restore();
   return yy + 26;
 }
@@ -189,15 +187,34 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): { en
   path(); ctx.stroke();
   ctx.restore();
   const end = pts[Math.min(pts.length - 1, Math.floor(n) - 1)];
+  if (draw >= 1 && pts.length > 1) {   // LIVING CHART: a pulse rides the finished line (4 s period)
+    const idx = ((frameClock.t / 4000) % 1) * (pts.length - 1), i0 = Math.floor(idx), i1 = Math.min(pts.length - 1, i0 + 1), fr = idx - i0;
+    const px = pts[i0].x + (pts[i1].x - pts[i0].x) * fr, py = pts[i0].y + (pts[i1].y - pts[i0].y) * fr;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = rgba(color, 0.55); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 13 + 4 * Math.sin(frameClock.t / 300), 0, Math.PI * 2); ctx.stroke();
+  }
   if (draw >= 1) {
     ctx.fillStyle = color; ctx.beginPath(); ctx.arc(end.x, end.y, 11, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = onPaper ? PALETTE.paper : PALETTE.bgTop; ctx.beginPath(); ctx.arc(end.x, end.y, 5, 0, Math.PI * 2); ctx.fill();
   }
   setFont(ctx, 26, 600, FONT_MONO);
   ctx.fillStyle = ink;
-  if (o.startLabel) { ctx.fillText(o.startLabel, o.x - 10, o.y + o.h + 36); registerText(`axis:${o.startLabel}`, o.x - 10, o.y + o.h + 14, ctx.measureText(o.startLabel).width, 26); }
-  if (o.endLabel) { ctx.textAlign = 'right'; ctx.fillText(o.endLabel, o.x + o.w + 10, o.y + o.h + 36); registerText(`axis:${o.endLabel}`, o.x + o.w + 10 - ctx.measureText(o.endLabel).width, o.y + o.h + 14, ctx.measureText(o.endLabel).width, 26); ctx.textAlign = 'left'; }
-  if (o.axisLabel) { ctx.textAlign = 'center'; ctx.fillStyle = rgba(ink, 0.8); ctx.fillText(o.axisLabel, o.x + o.w / 2, o.y + o.h + (o.startLabel || o.endLabel ? 68 : 36)); ctx.textAlign = 'left'; }
+  if (o.startLabel) { ctx.fillText(o.startLabel, o.x - 10, o.y + o.h + 36); }
+  if (o.endLabel) { ctx.textAlign = 'right'; ctx.fillText(o.endLabel, o.x + o.w + 10, o.y + o.h + 36); ctx.textAlign = 'left'; }
+  if (o.axisLabel) {
+    // the caption shares the start/end baseline and must fit the gap between them (shrink, then stack)
+    const baseY = o.y + o.h + 36;
+    const gapL = o.x - 10 + (o.startLabel ? ctx.measureText(o.startLabel).width + 16 : 16);
+    ctx.textAlign = 'right'; const gapR = o.x + o.w + 10 - (o.endLabel ? ctx.measureText(o.endLabel).width + 16 : 16); ctx.textAlign = 'left';
+    const gap = Math.max(60, gapR - gapL);
+    let size = 26; setFont(ctx, size, 600, FONT_MONO);
+    let aw = ctx.measureText(o.axisLabel).width;
+    if (aw > gap) { size = Math.max(18, Math.floor(size * gap / aw)); setFont(ctx, size, 600, FONT_MONO); aw = ctx.measureText(o.axisLabel).width; }
+    ctx.textAlign = 'center'; ctx.fillStyle = rgba(ink, 0.8);
+    if (aw <= gap) ctx.fillText(o.axisLabel, (gapL + gapR) / 2, baseY);
+    else wrapText(ctx, o.axisLabel, gap, size, 600, FONT_MONO).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, (gapL + gapR) / 2, baseY + 26 + i * size));
+    ctx.textAlign = 'left';
+  }
   ctx.restore();
   return { end };
 }
@@ -214,6 +231,13 @@ export function bar(ctx: CanvasRenderingContext2D, o: BarOpts): void {
   grd.addColorStop(0, col); grd.addColorStop(1, rgba(col, 0.7));
   ctx.fillStyle = grd;
   roundRect(ctx, o.x, o.y + o.h - hh, o.w, hh, 4); ctx.fill();
+  if (hh > 8 && g > 0.98) {   // LIVING CHART: a soft light band climbs the filled bar (3.2 s), so a finished chart keeps moving
+    ctx.save(); roundRect(ctx, o.x, o.y + o.h - hh, o.w, hh, 4); ctx.clip();
+    const ph = (frameClock.t / 3200 + ((o.x % 7) / 7)) % 1, by = o.y + o.h + 40 - ph * (hh + 80);
+    const sg = ctx.createLinearGradient(0, by - 40, 0, by + 40);
+    sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.16)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sg; ctx.fillRect(o.x, by - 40, o.w, 80); ctx.restore();
+  }
   if (o.glow) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.18 * o.glow; ctx.fillStyle = col; roundRect(ctx, o.x - 8, o.y + o.h - hh - 8, o.w + 16, hh + 8, 10); ctx.fill(); }
   if (o.value) { setFont(ctx, 34, 600, FONT_MONO); ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.fillText(o.value, o.x + o.w / 2, o.y + o.h - hh - 14); ctx.textAlign = 'left'; }
   if (o.label) { setFont(ctx, 28, 600, FONT_UI); ctx.fillStyle = ink; ctx.textAlign = 'center'; const lines = wrapText(ctx, o.label, o.w + 40, 28, 600).slice(0, 2); lines.forEach((ln, i) => ctx.fillText(ln, o.x + o.w / 2, o.y + o.h + 38 + i * 30)); ctx.textAlign = 'left'; }
@@ -273,7 +297,7 @@ export function gauge(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: 
   ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * clamp01(value)); ctx.stroke();
   setFont(ctx, r * 0.6, 700, FONT_DISPLAY); ctx.fillStyle = ink; ctx.textAlign = 'center';
   ctx.fillText(opts.text ?? `${Math.round(value * 100)}%`, cx, cy + r * 0.32);
-  if (opts.label) { setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = rgba(ink, 0.8); ctx.fillText(opts.label, cx, cy + r + 34); registerText(`gauge-label:${opts.label.slice(0, 12)}`, cx - ctx.measureText(opts.label).width / 2, cy + r + 12, ctx.measureText(opts.label).width, 28); }
+  if (opts.label) { setFont(ctx, 26, 600, FONT_UI); ctx.fillStyle = rgba(ink, 0.8); ctx.fillText(opts.label, cx, cy + r + 34); }
   ctx.textAlign = 'left';
   ctx.restore();
 }

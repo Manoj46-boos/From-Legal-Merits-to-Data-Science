@@ -11,12 +11,13 @@
 import { clamp01, easeInQuad, easeInOutSine, easeOutCubic, hash01, hashStr } from './easing';
 import { PALETTE, paintBg, rgba, FONT_DISPLAY, setFont, setFontTracked } from './theme';
 import { wrapText } from './charts';
-import { camState, guardCamState, drawGrain, lightVignette, dofPass, depthShift, scalePunch, impactRing, shockwave, pageTurn, sectionWipe } from './effects';
+import { camState, guardCamState, drawGrain, lightVignette, dofPass, depthShift, scalePunch, impactRing, shockwave, pageTurn, sectionWipe, paperSheen } from './effects';
 import { drawParticles, emitterKindFor } from './particles';
 import { drawCaptions, drawChapterCard, drawWatermark, drawChapterLabel, drawProgressBar } from './textfx';
 import { Timeline, beatAt } from './timeline';
 import { SceneCtx, SceneDrawer, REACTIONS, reactionAt, resetHeadlineDedup } from './scene-context';
-import { collisionGuard, resetGuard, setGuardCamera, setGuardOverlay, collectViolations, registeredAreaFraction } from './collision';
+import { frameClock } from './theme';
+import { collisionGuard, resetGuard, setGuardCamera, setGuardOverlay, collectViolations, registeredAreaFraction, withoutTextCapture, framePapers } from './collision';
 import { resetFigureRegistry } from './scale-law';
 import { setFrameContext, resetOccupancy, familyOf } from './composition';
 import { resetPropLedger, resetPropDraws } from './scene-props';
@@ -110,7 +111,7 @@ const HERO_MOVES: Record<number, { scene: string; move: 'pullback' | 'push' | 't
 };
 
 function camera(ctx: CanvasRenderingContext2D, gt: number, groupDur: number, sceneType: string, chapterIdx: number, groupIdx: number,
-  sceneKey: string, isFinalGroup: boolean, runT: number, runDur: number, isRunEnd: boolean, isRunStart: boolean, sentPulse: number, tone: string): void {
+  sceneKey: string, isFinalGroup: boolean, runT: number, runDur: number, isRunEnd: boolean, isRunStart: boolean, sentPulse: number, tone: string, sentIdx = 0, sentT = 0, sentDur = 0): void {
   const p = clamp01(gt / Math.max(1, groupDur));
   const isStatement = sceneType === 'bigText' || sceneType === 'quoteCard';
   const isStatementCut = isStatement || sceneType === 'filingCards';
@@ -125,8 +126,20 @@ function camera(ctx: CanvasRenderingContext2D, gt: number, groupDur: number, sce
   }
   if (isStatement && runT > 500 && runT < 1200) camScale *= 1 - 0.02 * Math.sin(((runT - 500) / 700) * Math.PI);
   const driftK = isStatement ? 0.15 : 0.5;
-  let camX = Math.sin(gt / 6100) * 40 * driftK;
-  let camY = Math.cos(gt / 7600) * 22 * driftK;
+  let camX = Math.sin(gt / 1430) * 30 * driftK;     // 9 s float, ±15 px
+  let camY = Math.cos(gt / 1900) * 16 * driftK;     // 12 s float, ±8 px
+  // SENTENCE GRAMMAR (retention pacing): every sentence onset earns its own camera move — a truck toward the
+  // new idea, a push onto it, or a pull back with a counter-truck — eased over 1.4 s and held until the next sentence.
+  if (!isStatement && sentT < 60000) {
+    const k = easeInOutSine(clamp01(sentT / 1400)) + 0.05 * Math.max(0, sentT - 1400) / 1000;   // then ~2 px/s onward (layouts keep 80–120 px margins; the beat's exit move adds more)
+    const kind = ((sentIdx % 3) + 3) % 3;
+    if (kind === 0) camX += 40 * k;
+    else if (kind === 1) camScale *= 1 + 0.032 * Math.min(k, 1.35);
+    else { camX -= 26 * k; camScale *= 1 - 0.012 * Math.min(k, 1.35); }   // leftward truck 40 → 26 px (review round 1: with the group push it took the x=120 headline off-frame)
+    // a long sentence (or a long pause after one) gets further moves at 7 s and 13 s, so no framing holds past ~13 s
+    camScale *= 1 + 0.02 * easeInOutSine(clamp01((sentT - 7000) / 1400));
+    camX += 24 * easeInOutSine(clamp01((sentT - 13000) / 1400));
+  }
   camScale *= 1 + 0.008 * sentPulse;
   camY -= 3 * sentPulse;
   if (gt < 300 && isRunStart) {
@@ -171,6 +184,12 @@ function camera(ctx: CanvasRenderingContext2D, gt: number, groupDur: number, sce
   }
   // a push must not lift the headline into the corner lockup: hold y≈150 in place
   if (camScale > 1.08) camY += 390 * camScale - 424;
+  // FRAME-EDGE CLAMP (review round 1, F-54): every leftward term summed — the third-sentence truck, the float, the
+  // re-frame, the exit truck — may not carry the frame more than 60 px left, and never so far that the layouts' 120 px
+  // left margin (the headline) leaves the frame. Design x = 120 lands at 960 + camX − 840·camScale on screen, so the
+  // bound tightens with the zoom: −60 while camScale ≤ 1.119, rising to ≈ +26 at 1.16 (a −60 truck at 1.10 still put
+  // the pwermTree headline 18 px off-frame, measured 7:15–7:17). Keeps x = 120 at ≥ 10 px inside the frame.
+  camX = Math.max(camX, -60, 840 * camScale - 950);
   camState.exitCharP = charExit;
   camState.dx = camX * camScale; camState.dy = camY * camScale; camState.scale = camScale;
   guardCamState.dx = rP > 0 ? prX : camX; guardCamState.dy = rP > 0 ? prY : camY; guardCamState.scale = rP > 0 ? prS : camScale;
@@ -198,7 +217,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: Timeline, tMs: numb
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.save();
   ctx.scale(sx, sy);
-  if (collisionGuard.enabled) resetGuard(`t=${Math.round(t)}ms`);
+  resetGuard(`t=${Math.round(t)}ms`);
+  frameClock.t = t;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = PALETTE.bgBottom; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore();
   resetFigureRegistry(); resetOccupancy(); resetPropLedger(); resetPropDraws(); resetHeadlineDedup();
   const beat = beatAt(tl, t);
   const group = groupAt(tl, t);
@@ -245,7 +266,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: Timeline, tMs: numb
     channelName: opts.channelName, nextVideoTitle: opts.nextVideoTitle, chapterTone: chapterTone, chapterIdx: beat.origChapter,
   };
   ctx.save();
-  camera(ctx, gt, groupDur, sceneType, beat.chapter, groupIdx, beat.beat.scene.sceneKey, groupIdx === allGroups.length - 1, runT, runDur, isRunEnd, isRunStart, sentPulse, chapterTone);
+  camera(ctx, gt, groupDur, sceneType, beat.chapter, groupIdx, beat.beat.scene.sceneKey, groupIdx === allGroups.length - 1, runT, runDur, isRunEnd, isRunStart, sentPulse, chapterTone, sentenceIndex, sentenceOnsetT, activeSent ? activeSent.endMs - activeSent.startMs : 0);
   const isStatementCut = sceneType === 'bigText' || sceneType === 'quoteCard';
   const treat: 'slam' | 'punch' | 'page' | 'ink' = isStatementCut ? 'slam' : (['punch', 'page', 'ink'] as const)[((groupIdx % 3) + 3) % 3];
   const punchAmp = isStatementCut && isRunStart ? 0.075 : 0.045;
@@ -272,7 +293,10 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: Timeline, tMs: numb
     for (let i = wordTimes.length - 1; i >= 0; i--) { const age = bt - wordTimes[i]; if (age >= 0 && age < 200 && wordTexts[i].length >= 3) { pulse = Math.sin((age / 200) * Math.PI); break; } if (age >= 200) break; }
     if (nod > 0.001 || pulse > 0.001) { const dir = sIdx % 2 === 0 ? 1 : -1; ctx.translate(960 + dir * 8 * nod, 540); ctx.scale(1 + 0.003 * nod + 0.004 * pulse, 1 + 0.003 * nod + 0.004 * pulse); ctx.translate(-960, -540); }
   }
+  if (collisionGuard.enabled) collisionGuard.outerMatrix = ctx.getTransform();   // v2: the camera matrix text capture strips
   const drawer = SCENES[sceneType] ?? SCENES.host;
+  // LIVING LIGHT: a soft sweep crosses every sheet every ~6–8 s, staggered per sheet, so no paper sits still between sentences
+  for (const p of framePapers) { if (p.w < 240 || p.h < 80) continue; const period = 6400 + (Math.round(p.x) % 5) * 420; const ph = (t + p.x * 2.7 + p.y * 1.3) % period; if (ph < 1100) paperSheen(ctx, p.x, p.y, p.w, p.h, t, t - ph, 1100, p.soft ? 0.06 : 0.085); }
   const inChapterCard = tl.chapterCards.some((c) => t >= c.startMs && t < c.endMs);
   try {
     g.chapterTone = chapterTone;
@@ -371,9 +395,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: Timeline, tMs: numb
     ctx.restore();
   }
   const oneRow = !isStatementCut && sceneType !== 'filingCards';
-  drawCaptions(ctx, W, H, t, tl.captionLines, { mode: opts.captions, maxRows: oneRow ? 1 : 2, maxWords: oneRow ? 6 : 8, dedup: true });
+  withoutTextCapture(ctx, () => drawCaptions(ctx, W, H, t, tl.captionLines, { mode: opts.captions, maxRows: oneRow ? 1 : 2, maxWords: oneRow ? 6 : 8, dedup: true }));
   const chromeA = registeredAreaFraction(1920, 1080) < 0.18 ? 0.5 : 1;
-  if (opts.watermark && sceneType !== 'endScreen') { ctx.save(); if (chromeA < 1) ctx.globalAlpha = chromeA; drawWatermark(ctx, W, opts.channelName); ctx.restore(); }
+  if (opts.watermark && sceneType !== 'endScreen') { ctx.save(); if (chromeA < 1) ctx.globalAlpha = chromeA; withoutTextCapture(ctx, () => drawWatermark(ctx, W, opts.channelName)); ctx.restore(); }
   if (opts.progressBar) { ctx.save(); if (chromeA < 1) ctx.globalAlpha = chromeA; drawProgressBar(ctx, W, H, t / tl.durationMs, tl.chapters.slice(1).map((c) => c.startMs / tl.durationMs)); ctx.restore(); }
   if (collisionGuard.enabled) collectViolations();
   drawGrain(ctx, W, H, isStatementCut ? 0.04 : 0.055, t);
